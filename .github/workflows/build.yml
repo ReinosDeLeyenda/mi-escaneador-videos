@@ -1,0 +1,39 @@
+name: Compilar Video Scanner Windows 11
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  compilar-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Compilar aplicación en modo Release
+        run: cargo build --release
+
+      - name: Preparar paquete con ffprobe incluido
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Copy-Item "target\release\video_scanner.exe" -Destination "dist\"
+          
+          # Descargar FFmpeg Essentials para extraer ffprobe.exe
+          Invoke-WebRequest -Uri "https://gyan.dev" -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_temp"
+          
+          $ffprobePath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
+          Copy-Item $ffprobePath.FullName -Destination "dist\"
+
+      - name: Subir paquete listo para Windows 11
+        uses: actions/upload-artifact@v4
+        with:
+          name: VideoScanner-Windows11-Completo
+          path: dist/
