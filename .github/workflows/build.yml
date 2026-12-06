@@ -19,21 +19,25 @@ jobs:
       - name: Compilar aplicación en modo Release
         run: cargo build --release
 
-      - name: Preparar paquete con ffprobe incluido
+      - name: Descargar ffprobe
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist
-          Copy-Item "target\release\video_scanner.exe" -Destination "dist\"
-          
+          New-Item -ItemType Directory -Force -Path ffprobe_dist
           $url = "https://gyan.dev" + "/ffmpeg/builds/ffmpeg-release-essentials.zip"
           Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_temp"
           
           $ffprobePath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
-          Copy-Item $ffprobePath.FullName -Destination "dist\"
+          Copy-Item $ffprobePath.FullName -Destination "ffprobe_dist\"
 
-      - name: Subir paquete listo para Windows 11
+      - name: Subir ejecutable principal (ligero)
         uses: actions/upload-artifact@v4
         with:
-          name: VideoScanner-Windows11-Completo
-          path: dist/
+          name: VideoScanner-App
+          path: target/release/video_scanner.exe
+
+      - name: Subir ffprobe por separado
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFprobe-Dependencia
+          path: ffprobe_dist/ffprobe.exe

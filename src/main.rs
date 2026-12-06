@@ -1,8 +1,10 @@
 use html_escape::encode_text;
+use indicatif::{ParallelProgressIterator, ProgressBar, ProgressStyle};
 use rayon::prelude::*;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use sysinfo::Disks;
 use walkdir::{DirEntry, WalkDir};
 
@@ -173,15 +175,27 @@ fn generar_html(videos: &[VideoInfo], archivo_salida: &str) -> io::Result<()> {
 }
 
 fn main() {
-    println!("=== Escaneador de Vídeos para Windows 11 ===");
-    println!("Buscando unidades de disco conectadas...");
+    println!("=== Escaneador de Vídeos para Windows 11 ===\n");
 
     let disks = Disks::new_with_refreshed_list();
     let mut rutas_videos: Vec<PathBuf> = Vec::new();
 
+    let spinner = ProgressBar::new_spinner();
+    spinner.set_style(
+        ProgressStyle::default_spinner()
+            .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ ")
+            .template("{spinner:.cyan} {msg}")
+            .unwrap(),
+    );
+    spinner.enable_steady_tick(Duration::from_millis(80));
+
     for disk in &disks {
         let punto_montaje = disk.mount_point();
-        println!("Explorando unidad: {:?}", punto_montaje);
+        spinner.set_message(format!(
+            "Buscando en unidad {:?} ({} vídeos encontrados)...",
+            punto_montaje,
+            rutas_videos.len()
+        ));
 
         let walker = WalkDir::new(punto_montaje)
             .follow_links(false)
@@ -192,23 +206,50 @@ fn main() {
             let path = entry.path();
             if path.is_file() && es_video_valido(path) {
                 rutas_videos.push(path.to_path_buf());
+                if rutas_videos.len() % 10 == 0 {
+                    spinner.set_message(format!(
+                        "Buscando en unidad {:?} ({} vídeos encontrados)...",
+                        punto_montaje,
+                        rutas_videos.len()
+                    ));
+                }
             }
         }
     }
 
-    println!(
-        "\nSe encontraron {} archivos de vídeo. Analizando resoluciones en paralelo...",
+    spinner.finish_with_message(format!(
+        "Búsqueda finalizada: {} vídeos encontrados.",
         rutas_videos.len()
+    ));
+
+    if rutas_videos.is_empty() {
+        println!("\nNo se encontraron archivos de vídeo en los discos.");
+        println!("Presiona ENTER para salir...");
+        let _ = io::stdin().read_line(&mut String::new());
+        return;
+    }
+
+    println!("\nAnalizando resoluciones:");
+    let barra = ProgressBar::new(rutas_videos.len() as u64);
+    barra.set_style(
+        ProgressStyle::default_bar()
+            .template("{spinner:.green} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos}/{len} ({percent}%) | Restante: {eta}\n  └─ {wide_msg}")
+            .unwrap()
+            .progress_chars("█▓░"),
     );
 
     let videos_encontrados: Vec<VideoInfo> = rutas_videos
         .par_iter()
+        .progress_with(barra.clone())
         .map(|path| {
             let nombre = path
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
+
+            barra.set_message(nombre.clone());
+
             let extension = path
                 .extension()
                 .unwrap_or_default()
@@ -232,6 +273,8 @@ fn main() {
             }
         })
         .collect();
+
+    barra.finish_with_message("¡Análisis completado!");
 
     let salida = "reporte_videos.html";
     match generar_html(&videos_encontrados, salida) {
