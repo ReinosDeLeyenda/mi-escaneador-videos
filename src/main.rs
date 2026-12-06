@@ -314,6 +314,7 @@ fn main() {
     let disks = Disks::new_with_refreshed_list();
     let archivo_indice = "index_videos.html";
     let mut resumenes_discos: Vec<ResumenDisco> = Vec::new();
+    let multi = indicatif::MultiProgress::new();
 
     for disk in &disks {
         let punto_montaje = disk.mount_point();
@@ -328,17 +329,16 @@ fn main() {
         let etiqueta = disk.name().to_string_lossy().to_string();
         let archivo_html = format!("disco_{}.html", letra_limpia);
 
-        println!("--------------------------------------------------");
-        println!("Escaneando unidad {} ({})...", letra_display, etiqueta);
-
-        let spinner = ProgressBar::new_spinner();
+        let spinner = multi.add(ProgressBar::new_spinner());
         spinner.set_style(
             ProgressStyle::default_spinner()
                 .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ ")
-                .template("{spinner:.cyan} {msg}")
+                .template("{spinner:.cyan} [{prefix}] {msg}")
                 .unwrap(),
         );
+        spinner.set_prefix(letra_display.clone());
         spinner.enable_steady_tick(Duration::from_millis(80));
+        spinner.set_message("Buscando archivos de vídeo...");
 
         let mut rutas_disco: Vec<PathBuf> = Vec::new();
         let walker = WalkDir::new(punto_montaje)
@@ -350,89 +350,87 @@ fn main() {
             let path = entry.path();
             if path.is_file() && es_video_valido(path) {
                 rutas_disco.push(path.to_path_buf());
-                if rutas_disco.len() % 15 == 0 {
-                    spinner.set_message(format!(
-                        "Buscando en {} ({} vídeos encontrados)...",
-                        letra_display,
-                        rutas_disco.len()
-                    ));
+                if rutas_disco.len() % 25 == 0 {
+                    spinner.set_message(format!("Buscando... ({} encontrados)", rutas_disco.len()));
                 }
             }
         }
 
-        spinner.finish_with_message(format!(
-            "Búsqueda en {} finalizada: {} vídeos.",
-            letra_display,
-            rutas_disco.len()
-        ));
-
-        let mut videos_disco: Vec<VideoInfo> = Vec::new();
-
-        if !rutas_disco.is_empty() {
-            let barra = ProgressBar::new(rutas_disco.len() as u64);
-            barra.set_style(
-                ProgressStyle::default_bar()
-                    .template("{spinner:.green} [{elapsed_precise}] [{bar:35.cyan/blue}] {pos}/{len} ({percent}%) | Restante: {eta}\n  └─ {wide_msg}")
-                    .unwrap()
-                    .progress_chars("█▓░"),
-            );
-
-            videos_disco = rutas_disco
-                .par_iter()
-                .progress_with(barra.clone())
-                .map(|path| {
-                    let nombre = path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string();
-
-                    barra.set_message(nombre.clone());
-
-                    let extension = path
-                        .extension()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string();
-                    let ruta = path.to_string_lossy().to_string();
-                    let tamano_mb = path
-                        .metadata()
-                        .map(|m| m.len() as f64 / (1024.0 * 1024.0))
-                        .unwrap_or(0.0);
-
-                    let (resolucion, pixeles_totales) = obtener_resolucion(path);
-
-                    VideoInfo {
-                        ruta,
-                        nombre,
-                        extension,
-                        resolucion,
-                        pixeles_totales,
-                        tamano_mb,
-                    }
-                })
-                .collect();
-
-            barra.finish_with_message(format!("Análisis de {} completado.", letra_display));
+        if rutas_disco.is_empty() {
+            spinner.finish_with_message("0 vídeos encontrados.");
+            resumenes_discos.push(ResumenDisco {
+                letra_limpia: letra_display,
+                etiqueta,
+                archivo_html,
+                total_videos: 0,
+                tamano_total_mb: 0.0,
+            });
+            continue;
         }
+
+        spinner.finish_and_clear();
+
+        // Barra individual fija para este disco (1 sola línea para evitar saltos)
+        let barra = multi.add(ProgressBar::new(rutas_disco.len() as u64));
+        barra.set_style(
+            ProgressStyle::default_bar()
+                .template("{spinner:.green} [{prefix}] [{elapsed_precise}] [{bar:25.cyan/blue}] {pos}/{len} ({percent}%) | ETA: {eta} | {wide_msg}")
+                .unwrap()
+                .progress_chars("█▓░"),
+        );
+        barra.set_prefix(letra_display.clone());
+
+        let videos_disco: Vec<VideoInfo> = rutas_disco
+            .par_iter()
+            .progress_with(barra.clone())
+            .map(|path| {
+                let nombre = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+
+                barra.set_message(nombre.clone());
+
+                let extension = path
+                    .extension()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                let ruta = path.to_string_lossy().to_string();
+                let tamano_mb = path
+                    .metadata()
+                    .map(|m| m.len() as f64 / (1024.0 * 1024.0))
+                    .unwrap_or(0.0);
+
+                let (resolucion, pixeles_totales) = obtener_resolucion(path);
+
+                VideoInfo {
+                    ruta,
+                    nombre,
+                    extension,
+                    resolucion,
+                    pixeles_totales,
+                    tamano_mb,
+                }
+            })
+            .collect();
 
         let tamano_total_mb: f64 = videos_disco.iter().map(|v| v.tamano_mb).sum();
         let resumen = ResumenDisco {
-            letra_limpia: letra_display,
+            letra_limpia: letra_display.clone(),
             etiqueta,
-            archivo_html,
+            archivo_html: archivo_html.clone(),
             total_videos: videos_disco.len(),
             tamano_total_mb,
         };
 
-        if resumen.total_videos > 0 {
-            if let Err(e) = generar_html_disco(&resumen, &videos_disco, archivo_indice) {
-                eprintln!("[ERROR] No se pudo crear {}: {}", resumen.archivo_html, e);
-            } else {
-                println!("[OK] Generado: {}", resumen.archivo_html);
-            }
-        }
+        let estado_guardado = match generar_html_disco(&resumen, &videos_disco, archivo_indice) {
+            Ok(_) => format!("Completado -> Guardado {}", archivo_html),
+            Err(e) => format!("Error al guardar HTML: {}", e),
+        };
 
+        barra.finish_with_message(estado_guardado);
         resumenes_discos.push(resumen);
     }
 
