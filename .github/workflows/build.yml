@@ -1,12 +1,15 @@
-name: Compilar Video Scanner Windows 11
+name: Publicar Release Windows 11
 
 on:
   push:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  compilar-windows:
+  publicar-windows:
     runs-on: windows-latest
 
     steps:
@@ -30,14 +33,17 @@ jobs:
           $ffprobePath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
           Copy-Item $ffprobePath.FullName -Destination "ffprobe_dist\"
 
-      - name: Subir ejecutable principal (ligero)
-        uses: actions/upload-artifact@v4
+      - name: Publicar archivos en GitHub Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: VideoScanner-App
-          path: target/release/video_scanner.exe
-
-      - name: Subir ffprobe por separado
-        uses: actions/upload-artifact@v4
-        with:
-          name: FFprobe-Dependencia
-          path: ffprobe_dist/ffprobe.exe
+          tag_name: latest
+          name: "Video Scanner (Windows 11)"
+          body: |
+            ### Instrucciones de uso rápido:
+            1. Descarga **`video_scanner.exe`** y **`ffprobe.exe`** desde la sección **Assets** de abajo.
+            2. Coloca ambos archivos en la **misma carpeta**.
+            3. Ejecuta `video_scanner.exe` con doble clic.
+            4. Al finalizar, abre el archivo **`reporte_videos.html`** generado en esa misma carpeta.
+          files: |
+            target/release/video_scanner.exe
+            ffprobe_dist/ffprobe.exe
