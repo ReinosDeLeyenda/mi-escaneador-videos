@@ -25,8 +25,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist
           Copy-Item "target\release\video_scanner.exe" -Destination "dist\"
           
-          # Descargar FFmpeg Essentials para extraer ffprobe.exe
-          Invoke-WebRequest -Uri "https://gyan.dev" -OutFile "ffmpeg.zip"
+          $url = "https://gyan.dev" + "/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_temp"
           
           $ffprobePath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1

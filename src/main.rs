@@ -1,7 +1,7 @@
 use html_escape::encode_text;
 use rayon::prelude::*;
-use std::fs::File;
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use sysinfo::Disks;
 use walkdir::{DirEntry, WalkDir};
@@ -66,10 +66,8 @@ fn obtener_resolucion(path: &Path) -> (String, u64) {
 }
 
 fn generar_html(videos: &[VideoInfo], archivo_salida: &str) -> io::Result<()> {
-    let mut file = File::create(archivo_salida)?;
-
     let mut html = String::from(
-        r#"<!DOCTYPE html>
+        r##"<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -91,12 +89,12 @@ fn generar_html(videos: &[VideoInfo], archivo_salida: &str) -> io::Result<()> {
 </head>
 <body>
     <h1>Inventario de Archivos de Vídeo</h1>
-    <div class="stats">Total de archivos encontrados: <strong>"#,
+    <div class="stats">Total de archivos encontrados: <strong>"##,
     );
 
     html.push_str(&videos.len().to_string());
     html.push_str(
-        r#"</strong></div>
+        r##"</strong></div>
     <input type="text" id="buscador" onkeyup="filtrar()" placeholder="Filtrar por nombre, formato, resolución o ruta...">
     <table id="tabla">
         <thead>
@@ -109,7 +107,7 @@ fn generar_html(videos: &[VideoInfo], archivo_salida: &str) -> io::Result<()> {
             </tr>
         </thead>
         <tbody>
-"#,
+"##,
     );
 
     for v in videos {
@@ -132,7 +130,7 @@ fn generar_html(videos: &[VideoInfo], archivo_salida: &str) -> io::Result<()> {
     }
 
     html.push_str(
-        r#"        </tbody>
+        r##"        </tbody>
     </table>
     <script>
         function filtrar() {
@@ -167,10 +165,10 @@ fn generar_html(videos: &[VideoInfo], archivo_salida: &str) -> io::Result<()> {
         }
     </script>
 </body>
-</html>"#,
+</html>"##,
     );
 
-    file.write_all(html.as_bytes())?;
+    fs::write(archivo_salida, html)?;
     Ok(())
 }
 
