@@ -1,9 +1,11 @@
 #![windows_subsystem = "windows"]
 
+mod config;
 mod gui;
 mod html_gen;
 mod models;
 mod scanner;
+mod tree;
 
 use eframe::egui;
 use gui::VideoScannerApp;

@@ -1,51 +1,31 @@
+use crate::config::ConfiguracionApp;
 use crate::models::{EstadoCompartido, ObjetivoEscaneo, ProgresoObjetivo};
 use crate::scanner::ejecutar_escaneo;
+use crate::tree::{EstadoCheck, NodoDirectorio};
 use eframe::egui;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use sysinfo::Disks;
 
 pub struct VideoScannerApp {
-    objetivos: Vec<ObjetivoEscaneo>,
+    nodos_discos: Vec<NodoDirectorio>,
     minimo_videos: usize,
     estado: Arc<Mutex<EstadoCompartido>>,
 }
 
 impl VideoScannerApp {
     pub fn new() -> Self {
-        let mut objetivos = Vec::new();
-        let disks = Disks::new_with_refreshed_list();
-
-        for disk in &disks {
-            let punto = disk.mount_point().to_path_buf();
-            let letra = punto.to_string_lossy().replace([':', '\\', '/'], "");
-            let id_limpio = if letra.is_empty() {
-                "raiz".to_string()
-            } else {
-                format!("disco_{}", letra)
-            };
-            let titulo = if letra.is_empty() {
-                "Unidad Raíz".to_string()
-            } else {
-                format!("Unidad {}:", letra)
-            };
-            let etiqueta = disk.name().to_string_lossy().to_string();
-            let es_c = letra.eq_ignore_ascii_case("c");
-
-            objetivos.push(ObjetivoEscaneo {
-                id_limpio,
-                titulo,
-                etiqueta,
-                ruta: punto,
-                seleccionado: !es_c,
-                es_carpeta_manual: false,
-            });
-        }
+        let config_guardada = ConfiguracionApp::cargar();
+        let minimo = config_guardada
+            .as_ref()
+            .map(|c| c.minimo_videos)
+            .unwrap_or(10);
 
         Self {
-            objetivos,
-            minimo_videos: 10,
+            nodos_discos: Self::cargar_discos(config_guardada.as_ref()),
+            minimo_videos: minimo,
             estado: Arc::new(Mutex::new(EstadoCompartido {
                 en_ejecucion: false,
                 progresos: Vec::new(),
@@ -55,15 +35,14 @@ impl VideoScannerApp {
         }
     }
 
-    fn refrescar_discos(&mut self) {
-        self.objetivos.retain(|o| o.es_carpeta_manual);
+    fn cargar_discos(config: Option<&ConfiguracionApp>) -> Vec<NodoDirectorio> {
+        let mut nodos = Vec::new();
         let disks = Disks::new_with_refreshed_list();
-        let mut nuevos_discos = Vec::new();
 
         for disk in &disks {
             let punto = disk.mount_point().to_path_buf();
             let letra = punto.to_string_lossy().replace([':', '\\', '/'], "");
-            let id_limpio = if letra.is_empty() {
+            let id_disco = if letra.is_empty() {
                 "raiz".to_string()
             } else {
                 format!("disco_{}", letra)
@@ -71,27 +50,78 @@ impl VideoScannerApp {
             let titulo = if letra.is_empty() {
                 "Unidad Raíz".to_string()
             } else {
-                format!("Unidad {}:", letra)
+                format!("{}:", letra)
             };
             let etiqueta = disk.name().to_string_lossy().to_string();
             let es_c = letra.eq_ignore_ascii_case("c");
 
-            nuevos_discos.push(ObjetivoEscaneo {
-                id_limpio,
+            let (marcada, excluidas) = if let Some(cfg) = config {
+                (
+                    cfg.discos_activos.contains(&id_disco),
+                    cfg.carpetas_excluidas.clone(),
+                )
+            } else {
+                (!es_c, HashSet::new())
+            };
+
+            nodos.push(NodoDirectorio::nuevo_disco(
+                id_disco,
                 titulo,
                 etiqueta,
-                ruta: punto,
-                seleccionado: !es_c,
-                es_carpeta_manual: false,
-            });
+                punto,
+                marcada,
+                excluidas,
+            ));
         }
 
-        nuevos_discos.extend(self.objetivos.clone());
-        self.objetivos = nuevos_discos;
+        nodos
+    }
+
+    fn guardar_seleccion_actual(&self) {
+        let mut discos_activos = HashSet::new();
+        let mut carpetas_excluidas = HashSet::new();
+
+        for nodo in &self.nodos_discos {
+            if nodo.estado != EstadoCheck::Desmarcado {
+                discos_activos.insert(nodo.id_disco.clone());
+                nodo.recopilar_excluidas(&mut carpetas_excluidas);
+            }
+        }
+
+        let cfg = ConfiguracionApp {
+            minimo_videos: self.minimo_videos,
+            discos_activos,
+            carpetas_excluidas,
+        };
+        cfg.guardar();
+    }
+
+    fn obtener_objetivos_seleccionados(&self) -> Vec<ObjetivoEscaneo> {
+        let mut objetivos = Vec::new();
+        for nodo in &self.nodos_discos {
+            if nodo.estado == EstadoCheck::Desmarcado {
+                continue;
+            }
+            let mut excluidas = HashSet::new();
+            nodo.recopilar_excluidas(&mut excluidas);
+
+            objetivos.push(ObjetivoEscaneo {
+                id_limpio: nodo.id_disco.clone(),
+                titulo: nodo.nombre_mostrar.clone(),
+                etiqueta: nodo.etiqueta_disco.clone(),
+                ruta: nodo.ruta.clone(),
+                carpetas_excluidas: excluidas,
+            });
+        }
+        objetivos
     }
 }
 
 impl eframe::App for VideoScannerApp {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.guardar_seleccion_actual();
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let en_ejecucion = self.estado.lock().unwrap().en_ejecucion;
 
@@ -101,32 +131,25 @@ impl eframe::App for VideoScannerApp {
 
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!en_ejecucion, |ui| {
-                    if ui.button("➕ Añadir carpeta...").clicked() {
-                        if let Some(carpeta) = rfd::FileDialog::new().pick_folder() {
-                            let nombre_carpeta = carpeta
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .to_string();
-                            let id_seguro: String = nombre_carpeta
-                                .chars()
-                                .map(|c| if c.is_alphanumeric() { c } else { '_' })
-                                .collect();
-                            let id_limpio = format!("carpeta_{}_{}", id_seguro, self.objetivos.len());
-
-                            self.objetivos.push(ObjetivoEscaneo {
-                                id_limpio,
-                                titulo: format!("Carpeta: {}", nombre_carpeta),
-                                etiqueta: carpeta.to_string_lossy().to_string(),
-                                ruta: carpeta,
-                                seleccionado: true,
-                                es_carpeta_manual: true,
+                    if ui.button("🔄 Actualizar discos").clicked() {
+                        self.guardar_seleccion_actual();
+                        let cfg = ConfiguracionApp::cargar();
+                        self.nodos_discos = Self::cargar_discos(cfg.as_ref());
+                    }
+                    if ui.button("☑ Marcar todos (excepto C:)").clicked() {
+                        for n in &mut self.nodos_discos {
+                            let es_c = n.id_disco.eq_ignore_ascii_case("disco_c");
+                            n.establecer_estado_recursivo(if es_c {
+                                EstadoCheck::Desmarcado
+                            } else {
+                                EstadoCheck::Marcado
                             });
                         }
                     }
-
-                    if ui.button("🔄 Actualizar discos").clicked() {
-                        self.refrescar_discos();
+                    if ui.button("☐ Desmarcar todos").clicked() {
+                        for n in &mut self.nodos_discos {
+                            n.establecer_estado_recursivo(EstadoCheck::Desmarcado);
+                        }
                     }
 
                     ui.separator();
@@ -137,55 +160,32 @@ impl eframe::App for VideoScannerApp {
 
             ui.add_space(8.0);
             ui.separator();
-            ui.label(egui::RichText::new("Selecciona los discos y directorios a analizar:").strong());
+            ui.label(
+                egui::RichText::new("Despliega los discos (▶) para marcar o desmarcar carpetas:")
+                    .strong(),
+            );
             ui.add_space(4.0);
 
             let tiene_progresos = !self.estado.lock().unwrap().progresos.is_empty();
             let alto_disponible = ui.available_height();
-            let alto_selector = if tiene_progresos {
-                (alto_disponible * 0.35).max(110.0)
+            let alto_arbol = if tiene_progresos {
+                (alto_disponible * 0.45).max(140.0)
             } else {
-                (alto_disponible - 90.0).max(150.0)
+                (alto_disponible - 95.0).max(180.0)
             };
 
-            let mut indice_a_borrar: Option<usize> = None;
             egui::ScrollArea::vertical()
-                .id_salt("lista_objetivos")
-                .max_height(alto_selector)
+                .id_salt("arbol_directorios")
+                .max_height(alto_arbol)
                 .show(ui, |ui| {
-                    for (i, obj) in self.objetivos.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.add_enabled_ui(!en_ejecucion, |ui| {
-                                ui.checkbox(&mut obj.seleccionado, "");
-                            });
-                            ui.label(egui::RichText::new(&obj.titulo).strong());
-                            if !obj.etiqueta.is_empty() {
-                                ui.label(
-                                    egui::RichText::new(format!("({})", obj.etiqueta))
-                                        .color(egui::Color32::GRAY),
-                                );
-                            }
-                            if obj.es_carpeta_manual && !en_ejecucion {
-                                if ui.small_button("❌").clicked() {
-                                    indice_a_borrar = Some(i);
-                                }
-                            }
-                        });
+                    for nodo in &mut self.nodos_discos {
+                        nodo.renderizar(ui, !en_ejecucion, true);
                     }
                 });
 
-            if let Some(i) = indice_a_borrar {
-                self.objetivos.remove(i);
-            }
-
             ui.add_space(10.0);
 
-            let seleccionados: Vec<ObjetivoEscaneo> = self
-                .objetivos
-                .iter()
-                .filter(|o| o.seleccionado)
-                .cloned()
-                .collect();
+            let seleccionados = self.obtener_objetivos_seleccionados();
 
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!en_ejecucion && !seleccionados.is_empty(), |ui| {
@@ -197,6 +197,8 @@ impl eframe::App for VideoScannerApp {
                     .min_size(egui::vec2(160.0, 34.0));
 
                     if ui.add(btn).clicked() {
+                        self.guardar_seleccion_actual();
+
                         let progresos_iniciales: Vec<ProgresoObjetivo> = seleccionados
                             .iter()
                             .map(|o| ProgresoObjetivo {
@@ -239,7 +241,7 @@ impl eframe::App for VideoScannerApp {
 
             let st = self.estado.lock().unwrap();
             if !st.progresos.is_empty() {
-                ui.label(egui::RichText::new("Progreso por ubicación:").strong());
+                ui.label(egui::RichText::new("Progreso por disco:").strong());
                 ui.add_space(4.0);
 
                 let reserva_banner = if st.mensaje_final.is_some() { 45.0 } else { 10.0 };

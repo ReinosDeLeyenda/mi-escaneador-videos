@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 pub struct VideoInfo {
@@ -24,8 +25,7 @@ pub struct ObjetivoEscaneo {
     pub titulo: String,
     pub etiqueta: String,
     pub ruta: PathBuf,
-    pub seleccionado: bool,
-    pub es_carpeta_manual: bool,
+    pub carpetas_excluidas: HashSet<PathBuf>,
 }
 
 #[derive(Clone)]

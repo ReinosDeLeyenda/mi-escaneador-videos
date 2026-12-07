@@ -2,6 +2,7 @@ use crate::html_gen::{formatear_tamano, generar_html_disco, generar_indice};
 use crate::models::{EstadoCompartido, ObjetivoEscaneo, ResumenDisco, VideoInfo};
 use eframe::egui;
 use rayon::prelude::*;
+use std::collections::HashSet;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,29 +12,38 @@ use walkdir::{DirEntry, WalkDir};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-pub fn es_carpeta_excluida(entry: &DirEntry) -> bool {
+pub fn es_carpeta_sistema(nombre: &str) -> bool {
+    let nombre_lower = nombre.to_lowercase();
+    let excluidas = [
+        "windows",
+        "program files",
+        "program files (x86)",
+        "programdata",
+        "$recycle.bin",
+        "system volume information",
+        "appdata",
+        "recovery",
+        "perflogs",
+        "msocache",
+        "node_modules",
+        ".git",
+    ];
+    excluidas.contains(&nombre_lower.as_str())
+}
+
+fn debe_entrar_en_carpeta(entry: &DirEntry, excluidas_usuario: &HashSet<PathBuf>) -> bool {
     if !entry.file_type().is_dir() {
+        return true;
+    }
+    if excluidas_usuario.contains(entry.path()) {
         return false;
     }
     if let Some(nombre) = entry.file_name().to_str() {
-        let nombre_lower = nombre.to_lowercase();
-        let excluidas = [
-            "windows",
-            "program files",
-            "program files (x86)",
-            "programdata",
-            "$recycle.bin",
-            "system volume information",
-            "appdata",
-            "recovery",
-            "perflogs",
-            "msocache",
-            "node_modules",
-            ".git",
-        ];
-        return excluidas.contains(&nombre_lower.as_str());
+        if es_carpeta_sistema(nombre) {
+            return false;
+        }
     }
-    false
+    true
 }
 
 pub fn es_video_valido(path: &Path) -> bool {
@@ -99,7 +109,7 @@ pub fn ejecutar_escaneo(
         let walker = WalkDir::new(&obj.ruta)
             .follow_links(false)
             .into_iter()
-            .filter_entry(|e| !es_carpeta_excluida(e));
+            .filter_entry(|e| debe_entrar_en_carpeta(e, &obj.carpetas_excluidas));
 
         for entry in walker.filter_map(|e| e.ok()) {
             let path = entry.path();
@@ -211,7 +221,7 @@ pub fn ejecutar_escaneo(
     st.en_ejecucion = false;
     if resumenes.is_empty() {
         st.mensaje_final = Some(
-            "Ninguna ubicación alcanzó el mínimo de vídeos requerido. No se generó índice."
+            "Ningún disco alcanzó el mínimo de vídeos requerido. No se generó índice."
                 .to_string(),
         );
         st.indice_generado = false;
