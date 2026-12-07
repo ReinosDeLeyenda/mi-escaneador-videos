@@ -1,5 +1,7 @@
 use crate::html_gen::{formatear_tamano, generar_html_disco, generar_indice};
-use crate::models::{EstadoCompartido, ObjetivoEscaneo, ResumenDisco, VideoInfo};
+use crate::models::{
+    EstadisticasGraficos, EstadoCompartido, ObjetivoEscaneo, ResumenDisco, VideoInfo,
+};
 use eframe::egui;
 use rayon::prelude::*;
 use std::collections::HashSet;
@@ -54,7 +56,7 @@ pub fn es_video_valido(path: &Path) -> bool {
     false
 }
 
-pub fn obtener_resolucion(path: &Path) -> (String, u64) {
+pub fn obtener_resolucion(path: &Path) -> (String, u64, u64, u64) {
     let salida = Command::new("ffprobe.exe")
         .creation_flags(CREATE_NO_WINDOW)
         .args([
@@ -78,15 +80,38 @@ pub fn obtener_resolucion(path: &Path) -> (String, u64) {
                 let partes: Vec<&str> = limpio.split('x').collect();
                 if partes.len() == 2 {
                     if let (Ok(w), Ok(h)) = (partes[0].parse::<u64>(), partes[1].parse::<u64>()) {
-                        return (format!("{}x{}", w, h), w * h);
+                        return (format!("{}x{}", w, h), w * h, w, h);
                     }
                 }
             }
-            ("Sin pista de vídeo".to_string(), 0)
+            ("Sin pista de vídeo".to_string(), 0, 0, 0)
         }
-        Ok(_) => ("Error al leer vídeo".to_string(), 0),
-        Err(_) => ("Error / Sin ffprobe".to_string(), 0),
+        Ok(_) => ("Error al leer vídeo".to_string(), 0, 0, 0),
+        Err(_) => ("Error / Sin ffprobe".to_string(), 0, 0, 0),
     }
+}
+
+fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
+    let mut stats = EstadisticasGraficos::default();
+    for v in videos {
+        if v.ancho >= 3800 || v.alto >= 2100 {
+            stats.uhd += 1;
+        } else if v.ancho >= 1900 || v.alto >= 1000 {
+            stats.fhd += 1;
+        } else if v.ancho >= 1200 || v.alto >= 700 {
+            stats.hd += 1;
+        } else {
+            stats.otras_calidades += 1;
+        }
+
+        match v.extension.to_lowercase().as_str() {
+            "mkv" => stats.mkv += 1,
+            "mp4" => stats.mp4 += 1,
+            "avi" => stats.avi += 1,
+            _ => stats.otros_formatos += 1,
+        }
+    }
+    stats
 }
 
 pub fn ejecutar_escaneo(
@@ -164,7 +189,7 @@ pub fn ejecutar_escaneo(
                     .map(|m| m.len() as f64 / (1024.0 * 1024.0))
                     .unwrap_or(0.0);
 
-                let (resolucion, pixeles_totales) = obtener_resolucion(path);
+                let (resolucion, pixeles_totales, ancho, alto) = obtener_resolucion(path);
 
                 let procesados = contador.fetch_add(1, Ordering::Relaxed) + 1;
                 if procesados % 5 == 0 || procesados == total {
@@ -181,11 +206,14 @@ pub fn ejecutar_escaneo(
                     resolucion,
                     pixeles_totales,
                     tamano_mb,
+                    ancho,
+                    alto,
                 }
             })
             .collect();
 
         let tamano_total_mb: f64 = videos_encontrados.iter().map(|v| v.tamano_mb).sum();
+        let stats = calcular_estadisticas(&videos_encontrados);
         let archivo_html = format!("reporte_{}.html", obj.id_limpio);
 
         let resumen = ResumenDisco {
@@ -194,6 +222,7 @@ pub fn ejecutar_escaneo(
             archivo_html: archivo_html.clone(),
             total_videos: videos_encontrados.len(),
             tamano_total_mb,
+            stats,
         };
 
         let estado_final = match generar_html_disco(&resumen, &videos_encontrados, archivo_indice) {

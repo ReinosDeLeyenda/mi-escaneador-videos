@@ -1,6 +1,31 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+#[derive(Clone, Default)]
+pub struct EstadisticasGraficos {
+    pub uhd: usize,
+    pub fhd: usize,
+    pub hd: usize,
+    pub otras_calidades: usize,
+    pub mkv: usize,
+    pub mp4: usize,
+    pub avi: usize,
+    pub otros_formatos: usize,
+}
+
+impl EstadisticasGraficos {
+    pub fn sumar(&mut self, otra: &EstadisticasGraficos) {
+        self.uhd += otra.uhd;
+        self.fhd += otra.fhd;
+        self.hd += otra.hd;
+        self.otras_calidades += otra.otras_calidades;
+        self.mkv += otra.mkv;
+        self.mp4 += otra.mp4;
+        self.avi += otra.avi;
+        self.otros_formatos += otra.otros_formatos;
+    }
+}
+
 pub struct VideoInfo {
     pub ruta: String,
     pub nombre: String,
@@ -8,6 +33,8 @@ pub struct VideoInfo {
     pub resolucion: String,
     pub pixeles_totales: u64,
     pub tamano_mb: f64,
+    pub ancho: u64,
+    pub alto: u64,
 }
 
 #[derive(Clone)]
@@ -17,6 +44,7 @@ pub struct ResumenDisco {
     pub archivo_html: String,
     pub total_videos: usize,
     pub tamano_total_mb: f64,
+    pub stats: EstadisticasGraficos,
 }
 
 #[derive(Clone)]
