@@ -80,18 +80,67 @@ fn normalizar_idioma(codigo: &str) -> String {
     }
 }
 
+fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String)> {
+    let mut resolucion = String::new();
+    let mut pixeles = 0_u64;
+    let mut ancho = 0_u64;
+    let mut alto = 0_u64;
+    let mut video_encontrado = false;
+    let mut lista_audios: Vec<String> = Vec::new();
+
+    for linea in texto.lines() {
+        let partes: Vec<&str> = linea.trim().split('|').collect();
+        if partes.is_empty() {
+            continue;
+        }
+        match partes[0] {
+            "video" if !video_encontrado => {
+                if partes.len() >= 3 {
+                    if let (Ok(w), Ok(h)) = (partes[1].parse::<u64>(), partes[2].parse::<u64>()) {
+                        if w > 0 && h > 0 {
+                            resolucion = format!("{}x{}", w, h);
+                            pixeles = w * h;
+                            ancho = w;
+                            alto = h;
+                            video_encontrado = true;
+                        }
+                    }
+                }
+            }
+            "audio" => {
+                let lang_raw = partes.get(1).copied().unwrap_or("");
+                lista_audios.push(normalizar_idioma(lang_raw));
+            }
+            _ => {}
+        }
+    }
+
+    if video_encontrado || !lista_audios.is_empty() {
+        let res_final = if video_encontrado {
+            resolucion
+        } else {
+            "Sin pista de vídeo".to_string()
+        };
+        let audios_texto = if lista_audios.is_empty() {
+            "Sin audio".to_string()
+        } else {
+            lista_audios.join(" / ")
+        };
+        return Some((res_final, pixeles, ancho, alto, audios_texto));
+    }
+
+    None
+}
+
 pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, String) {
+    // Intento 1: Lectura rápida y tolerante a errores leves (sin opciones inválidas)
     let salida = Command::new("ffprobe.exe")
         .creation_flags(CREATE_NO_WINDOW)
         .args([
             "-v",
-            "error",
+            "quiet",
             "-err_detect",
             "ignore_err",
-            "-analyzeduration",
-            "50M",
-            "-probesize",
-            "50M",
             "-show_entries",
             "stream=codec_type,width,height:stream_tags=language",
             "-of",
@@ -100,65 +149,50 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
         .arg(path)
         .output();
 
-    match salida {
+    if let Ok(out) = &salida {
+        let texto = String::from_utf8_lossy(&out.stdout);
+        if let Some(datos) = parsear_salida_ffprobe(&texto) {
+            return datos;
+        }
+    }
+
+    // Intento 2 (Rescate): Para archivos con índices dañados o bytes nulos al inicio
+    let salida_rescate = Command::new("ffprobe.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-v",
+            "error",
+            "-err_detect",
+            "ignore_err",
+            "-fflags",
+            "+genpts+igndts+discardcorrupt",
+            "-analyzeduration",
+            "100M",
+            "-probesize",
+            "100M",
+            "-show_entries",
+            "stream=codec_type,width,height:stream_tags=language",
+            "-of",
+            "csv=p=0:s=|",
+        ])
+        .arg(path)
+        .output();
+
+    match salida_rescate {
         Ok(out) => {
             let texto = String::from_utf8_lossy(&out.stdout);
-            let mut resolucion = String::new();
-            let mut pixeles = 0_u64;
-            let mut ancho = 0_u64;
-            let mut alto = 0_u64;
-            let mut video_encontrado = false;
-            let mut lista_audios: Vec<String> = Vec::new();
-
-            for linea in texto.lines() {
-                let partes: Vec<&str> = linea.trim().split('|').collect();
-                if partes.is_empty() {
-                    continue;
-                }
-                match partes[0] {
-                    "video" if !video_encontrado => {
-                        if partes.len() >= 3 {
-                            if let (Ok(w), Ok(h)) =
-                                (partes[1].parse::<u64>(), partes[2].parse::<u64>())
-                            {
-                                resolucion = format!("{}x{}", w, h);
-                                pixeles = w * h;
-                                ancho = w;
-                                alto = h;
-                                video_encontrado = true;
-                            }
-                        }
-                    }
-                    "audio" => {
-                        let lang_raw = partes.get(1).copied().unwrap_or("");
-                        lista_audios.push(normalizar_idioma(lang_raw));
-                    }
-                    _ => {}
-                }
-            }
-
-            if video_encontrado || !lista_audios.is_empty() {
-                let res_final = if video_encontrado {
-                    resolucion
-                } else {
-                    "Sin pista de vídeo".to_string()
-                };
-                let audios_texto = if lista_audios.is_empty() {
-                    "Sin audio".to_string()
-                } else {
-                    lista_audios.join(" / ")
-                };
-                return (res_final, pixeles, ancho, alto, audios_texto);
+            if let Some(datos) = parsear_salida_ffprobe(&texto) {
+                return datos;
             }
 
             let err_msg = String::from_utf8_lossy(&out.stderr);
             let motivo = err_msg
                 .lines()
                 .next()
-                .unwrap_or("Error al leer vídeo")
+                .unwrap_or("Archivo dañado o ilegible")
                 .trim();
             let resumen_err = if motivo.is_empty() {
-                "Error al leer vídeo".to_string()
+                "Archivo dañado o ilegible".to_string()
             } else {
                 format!("Error: {}", motivo.chars().take(45).collect::<String>())
             };
