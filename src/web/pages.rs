@@ -58,11 +58,11 @@ pub fn generar_html_disco(
     ));
 
     html.push_str(
-        "<div class=\"controles-tabla\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por serie, capítulo, formato, calidad o ruta...\"><button class=\"btn-sec\" onclick=\"toggleTodasSeries(true)\">+ Expandir todas las series</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(false)\">- Contraer todas</button></div>",
+        "<div class=\"controles-tabla\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por serie, capítulo, audio (ESP/ENG/JAP), calidad...\"><button class=\"btn-sec\" onclick=\"toggleTodasSeries(true)\">+ Expandir todas las series</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(false)\">- Contraer todas</button></div>",
     );
 
     html.push_str(
-        "<table id=\"tabla\"><thead><tr><th onclick=\"ordenarTabla(0, 'texto')\">Serie / Título</th><th onclick=\"ordenarTabla(1, 'texto')\">Formato</th><th onclick=\"ordenarTabla(2, 'numero')\">Calidad / Resolución</th><th onclick=\"ordenarTabla(3, 'numero')\">Tamaño Total</th><th onclick=\"ordenarTabla(4, 'texto')\">Ruta</th></tr></thead><tbody>",
+        "<table id=\"tabla\"><thead><tr><th onclick=\"ordenarTabla(0, 'texto')\">Serie / Título</th><th onclick=\"ordenarTabla(1, 'texto')\">Formato</th><th onclick=\"ordenarTabla(2, 'numero')\">Calidad / Resolución</th><th onclick=\"ordenarTabla(3, 'texto')\">Audio</th><th onclick=\"ordenarTabla(4, 'numero')\">Tamaño Total</th><th onclick=\"ordenarTabla(5, 'texto')\">Ruta</th></tr></thead><tbody>",
     );
 
     for (idx_grupo, elem) in elementos.iter().enumerate() {
@@ -75,7 +75,7 @@ pub fn generar_html_disco(
                 };
 
                 html.push_str(&format!(
-                    "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
                     idx_grupo,
                     encode_text(&v.nombre),
                     badge_nuevo,
@@ -83,6 +83,7 @@ pub fn generar_html_disco(
                     v.pixeles_totales,
                     encode_text(&v.resolucion),
                     etiqueta_calidad(v.ancho, v.alto),
+                    encode_text(&v.audios),
                     v.tamano_mb,
                     formatear_tamano(v.tamano_mb),
                     encode_text(&v.ruta)
@@ -96,6 +97,7 @@ pub fn generar_html_disco(
                 let id_det = format!("serie_{}", idx_grupo);
                 let mut calidades_set: BTreeSet<&str> = BTreeSet::new();
                 let mut formatos_set: BTreeSet<String> = BTreeSet::new();
+                let mut audios_set: BTreeSet<String> = BTreeSet::new();
                 let mut total_mb_serie = 0.0_f64;
                 let mut max_pixeles = 0_u64;
                 let mut tiene_nuevos = false;
@@ -103,6 +105,9 @@ pub fn generar_html_disco(
                 for ep in episodios {
                     calidades_set.insert(etiqueta_calidad(ep.ancho, ep.alto));
                     formatos_set.insert(ep.extension.to_uppercase());
+                    for a in ep.audios.split(" / ") {
+                        audios_set.insert(a.to_string());
+                    }
                     total_mb_serie += ep.tamano_mb;
                     if ep.pixeles_totales > max_pixeles {
                         max_pixeles = ep.pixeles_totales;
@@ -114,6 +119,7 @@ pub fn generar_html_disco(
 
                 let calidades_texto: Vec<&str> = calidades_set.into_iter().collect();
                 let formatos_texto: Vec<String> = formatos_set.into_iter().collect();
+                let audios_texto: Vec<String> = audios_set.into_iter().collect();
                 let badge_nuevo = if tiene_nuevos {
                     "<span class=\"badge-nuevo\">NUEVOS</span>"
                 } else {
@@ -121,7 +127,7 @@ pub fn generar_html_disco(
                 };
 
                 html.push_str(&format!(
-                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} eps.</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} eps.</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
                     id_det,
                     id_det,
                     id_det,
@@ -131,13 +137,14 @@ pub fn generar_html_disco(
                     encode_text(&formatos_texto.join(" / ")),
                     max_pixeles,
                     encode_text(&calidades_texto.join(" / ")),
+                    encode_text(&audios_texto.join(" / ")),
                     total_mb_serie,
                     formatear_tamano(total_mb_serie),
                     encode_text(ruta_carpeta)
                 ));
 
                 html.push_str(&format!(
-                    "<tr class=\"fila-detalles\" id=\"det_{}\" style=\"display: none;\"><td colspan=\"5\"><table class=\"subtabla-eps\"><thead><tr><th>Capítulo</th><th>Formato</th><th>Resolución</th><th>Tamaño</th><th>Ruta Completa</th></tr></thead><tbody>",
+                    "<tr class=\"fila-detalles\" id=\"det_{}\" style=\"display: none;\"><td colspan=\"6\"><table class=\"subtabla-eps\"><thead><tr><th>Capítulo</th><th>Formato</th><th>Resolución</th><th>Audio</th><th>Tamaño</th><th>Ruta Completa</th></tr></thead><tbody>",
                     id_det
                 ));
 
@@ -148,12 +155,13 @@ pub fn generar_html_disco(
                         ""
                     };
                     html.push_str(&format!(
-                        "<tr><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
+                        "<tr><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{}</td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
                         encode_text(&ep.nombre),
                         ep_nuevo,
                         encode_text(&ep.extension.to_uppercase()),
                         encode_text(&ep.resolucion),
                         etiqueta_calidad(ep.ancho, ep.alto),
+                        encode_text(&ep.audios),
                         ep.tamano_mb,
                         encode_text(&ep.ruta)
                     ));
@@ -168,7 +176,6 @@ pub fn generar_html_disco(
     fs::write(&resumen.archivo_html, html)?;
     Ok(())
 }
-
 pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::Result<()> {
     let total_global_videos: usize = resumenes.iter().map(|r| r.total_videos).sum();
     let total_global_mb: f64 = resumenes.iter().map(|r| r.tamano_total_mb).sum();
@@ -192,13 +199,13 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                 "detalle": item.detalle,
                 "formato": item.formato,
                 "calidad": item.calidad,
+                "audios": item.audios,
                 "tamano": item.tamano,
                 "ruta": item.ruta
             }));
         }
     }
 
-    // Guardar datos para el buscador global instantáneo
     let contenido_js = format!(
         "window.CATALOGO_GLOBAL = {};",
         serde_json::to_string(&catalogo_js).unwrap_or_else(|_| "[]".to_string())
@@ -206,7 +213,7 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
     fs::write("catalogo_global.js", contenido_js)?;
 
     let mut html = format!(
-        "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\"><title>Índice General de Vídeos</title><style>{} body {{ max-width: 1150px; }}</style></head><body>",
+        "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\"><title>Índice General de Vídeos</title><style>{} body {{ max-width: 1200px; }}</style></head><body>",
         CSS
     );
 
@@ -217,10 +224,9 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
         formatear_tamano(total_global_mb)
     ));
 
-    // Caja del Buscador Global
     html.push_str(
         r##"<div class="buscador-global-box">
-            <input type="text" id="buscadorGlobal" onkeyup="buscarGlobal()" placeholder="🔍 Buscar en TODOS los discos (conectados y desconectados): serie, película, calidad, ruta...">
+            <input type="text" id="buscadorGlobal" onkeyup="buscarGlobal()" placeholder="🔍 Buscar en TODOS los discos: serie, película, pista de audio (ESP, ENG, JAP, EUS), calidad, ruta...">
             <div id="infoBusquedaGlobal" style="margin-top:0.5rem; font-size:0.88rem; color:#475569;"></div>
             <div id="contenedorResultados" class="resultados-globales" style="display:none;">
                 <table>
@@ -230,6 +236,7 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                             <th>Serie / Título</th>
                             <th>Info</th>
                             <th>Calidad</th>
+                            <th>Audio</th>
                             <th>Tamaño</th>
                             <th>Ruta</th>
                         </tr>
@@ -304,7 +311,7 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                 const coincidencias = [];
                 for (let i = 0; i < datos.length; i++) {
                     const item = datos[i];
-                    const texto = (item.titulo + " " + item.disco + " " + item.calidad + " " + item.formato + " " + item.ruta).toLowerCase();
+                    const texto = (item.titulo + " " + item.disco + " " + item.calidad + " " + (item.audios || "") + " " + item.formato + " " + item.ruta).toLowerCase();
                     if (texto.includes(q)) {
                         coincidencias.push(item);
                         if (coincidencias.length >= 150) break;
@@ -331,13 +338,13 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                         <td><strong>${escaparHtml(it.titulo)}</strong></td>
                         <td>${escaparHtml(it.detalle)} · <span class="badge">${escaparHtml(it.formato)}</span></td>
                         <td>${escaparHtml(it.calidad)}</td>
-                        <td>${escapar_tamano(it.tamano)}</td>
+                        <td><span class="badge">${escaparHtml(it.audios || "-")}</span></td>
+                        <td>${escaparHtml(it.tamano)}</td>
                         <td class="ruta">${escaparHtml(it.ruta)}</td>
                     </tr>`;
                 }
                 cuerpo.innerHTML = filas;
             }
-            function escapar_tamano(t) { return escaparHtml(t); }
         </script>
         </body></html>"##,
     );

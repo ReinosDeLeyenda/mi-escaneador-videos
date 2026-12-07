@@ -37,6 +37,7 @@ pub struct VideoInfo {
     pub tamano_mb: f64,
     pub ancho: u64,
     pub alto: u64,
+    pub audios: String,
     pub es_nuevo: bool,
 }
 
@@ -46,6 +47,8 @@ pub struct ItemBuscadorGlobal {
     pub detalle: String,
     pub formato: String,
     pub calidad: String,
+    #[serde(default)]
+    pub audios: String,
     pub tamano: String,
     pub ruta: String,
 }

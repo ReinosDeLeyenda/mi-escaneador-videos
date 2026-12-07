@@ -14,6 +14,8 @@ pub struct EntradaCache {
     pub pixeles_totales: u64,
     pub ancho: u64,
     pub alto: u64,
+    #[serde(default)]
+    pub audios: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -51,4 +53,3 @@ impl CacheVideos {
         (0, 0)
     }
 }
-

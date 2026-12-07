@@ -1,11 +1,14 @@
 use crate::cache::{CacheVideos, EntradaCache};
 use crate::models::{
-    EstadisticasGraficos, EstadoCompartido, ObjetivoEscaneo, ResumenDisco, VideoInfo,
+    EstadisticasGraficos, EstadoCompartido, ItemBuscadorGlobal, ObjetivoEscaneo, ResumenDisco,
+    VideoInfo,
 };
+use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
+use crate::web::pages::formatear_tamano;
 use crate::web::{generar_html_disco, generar_indice};
 use eframe::egui;
 use rayon::prelude::*;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,38 +60,99 @@ pub fn es_video_valido(path: &Path) -> bool {
     false
 }
 
-pub fn obtener_resolucion(path: &Path) -> (String, u64, u64, u64) {
+fn normalizar_idioma(codigo: &str) -> String {
+    match codigo.trim().to_lowercase().as_str() {
+        "spa" | "es" | "esp" | "cas" => "ESP".to_string(),
+        "eng" | "en" => "ENG".to_string(),
+        "jpn" | "ja" | "jap" => "JAP".to_string(),
+        "eus" | "baq" | "eu" => "EUS".to_string(),
+        "cat" | "ca" => "CAT".to_string(),
+        "glg" | "gl" => "GAL".to_string(),
+        "fre" | "fra" | "fr" => "FRA".to_string(),
+        "ger" | "deu" | "de" => "ALE".to_string(),
+        "ita" | "it" => "ITA".to_string(),
+        "por" | "pt" => "POR".to_string(),
+        "kor" | "ko" => "COR".to_string(),
+        "chi" | "zho" | "zh" => "CHI".to_string(),
+        "rus" | "ru" => "RUS".to_string(),
+        "und" | "" => "Sin idioma".to_string(),
+        otro => otro.to_uppercase(),
+    }
+}
+
+pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, String) {
     let salida = Command::new("ffprobe.exe")
         .creation_flags(CREATE_NO_WINDOW)
         .args([
             "-v",
             "error",
-            "-select_streams",
-            "v:0",
             "-show_entries",
-            "stream=width,height",
+            "stream=codec_type,width,height:stream_tags=language",
             "-of",
-            "csv=s=x:p=0",
+            "csv=p=0:s=|",
         ])
         .arg(path)
         .output();
 
     match salida {
         Ok(out) if out.status.success() => {
-            let texto = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if let Some(primera_linea) = texto.lines().next() {
-                let limpio = primera_linea.trim().trim_end_matches('x');
-                let partes: Vec<&str> = limpio.split('x').collect();
-                if partes.len() == 2 {
-                    if let (Ok(w), Ok(h)) = (partes[0].parse::<u64>(), partes[1].parse::<u64>()) {
-                        return (format!("{}x{}", w, h), w * h, w, h);
+            let texto = String::from_utf8_lossy(&out.stdout);
+            let mut resolucion = "Sin pista de vídeo".to_string();
+            let mut pixeles = 0_u64;
+            let mut ancho = 0_u64;
+            let mut alto = 0_u64;
+            let mut video_encontrado = false;
+            let mut lista_audios: Vec<String> = Vec::new();
+
+            for linea in texto.lines() {
+                let partes: Vec<&str> = linea.trim().split('|').collect();
+                if partes.is_empty() {
+                    continue;
+                }
+                match partes[0] {
+                    "video" if !video_encontrado => {
+                        if partes.len() >= 3 {
+                            if let (Ok(w), Ok(h)) =
+                                (partes[1].parse::<u64>(), partes[2].parse::<u64>())
+                            {
+                                resolucion = format!("{}x{}", w, h);
+                                pixeles = w * h;
+                                ancho = w;
+                                alto = h;
+                                video_encontrado = true;
+                            }
+                        }
                     }
+                    "audio" => {
+                        let lang_raw = partes.get(1).copied().unwrap_or("");
+                        lista_audios.push(normalizar_idioma(lang_raw));
+                    }
+                    _ => {}
                 }
             }
-            ("Sin pista de vídeo".to_string(), 0, 0, 0)
+
+            let audios_texto = if lista_audios.is_empty() {
+                "Sin audio".to_string()
+            } else {
+                lista_audios.join(" / ")
+            };
+
+            (resolucion, pixeles, ancho, alto, audios_texto)
         }
-        Ok(_) => ("Error al leer vídeo".to_string(), 0, 0, 0),
-        Err(_) => ("Error / Sin ffprobe".to_string(), 0, 0, 0),
+        Ok(_) => (
+            "Error al leer vídeo".to_string(),
+            0,
+            0,
+            0,
+            "-".to_string(),
+        ),
+        Err(_) => (
+            "Error / Sin ffprobe".to_string(),
+            0,
+            0,
+            0,
+            "-".to_string(),
+        ),
     }
 }
 
@@ -177,7 +241,7 @@ pub fn ejecutar_escaneo(
         {
             let mut st = estado.lock().unwrap();
             st.progresos[idx].total = total;
-            st.progresos[idx].estado = "Comprobando caché y analizando nuevos...".to_string();
+            st.progresos[idx].estado = "Comprobando caché y analizando pistas...".to_string();
         }
         ctx.request_repaint();
 
@@ -203,7 +267,9 @@ pub fn ejecutar_escaneo(
                 let tamano_mb = tamano_bytes as f64 / (1024.0 * 1024.0);
 
                 let datos_video = if let Some(entry) = cache.entradas.get(&ruta) {
-                    if entry.tamano_bytes == tamano_bytes && entry.modificado_seg == modificado_seg
+                    if entry.tamano_bytes == tamano_bytes
+                        && entry.modificado_seg == modificado_seg
+                        && !entry.audios.is_empty()
                     {
                         desde_cache.fetch_add(1, Ordering::Relaxed);
                         Some((
@@ -211,6 +277,7 @@ pub fn ejecutar_escaneo(
                             entry.pixeles_totales,
                             entry.ancho,
                             entry.alto,
+                            entry.audios.clone(),
                         ))
                     } else {
                         None
@@ -219,10 +286,11 @@ pub fn ejecutar_escaneo(
                     None
                 };
 
-                let (resolucion, pixeles_totales, ancho, alto, es_nuevo) = match datos_video {
-                    Some(cached) => (cached.0, cached.1, cached.2, cached.3, false),
+                let (resolucion, pixeles_totales, ancho, alto, audios, es_nuevo) = match datos_video
+                {
+                    Some(cached) => (cached.0, cached.1, cached.2, cached.3, cached.4, false),
                     None => {
-                        let analizado = obtener_resolucion(path);
+                        let analizado = obtener_metadatos_multimedia(path);
                         if analizado.2 > 0 && analizado.3 > 0 {
                             nuevas_entradas.lock().unwrap().push((
                                 ruta.clone(),
@@ -233,10 +301,18 @@ pub fn ejecutar_escaneo(
                                     pixeles_totales: analizado.1,
                                     ancho: analizado.2,
                                     alto: analizado.3,
+                                    audios: analizado.4.clone(),
                                 },
                             ));
                         }
-                        (analizado.0, analizado.1, analizado.2, analizado.3, true)
+                        (
+                            analizado.0,
+                            analizado.1,
+                            analizado.2,
+                            analizado.3,
+                            analizado.4,
+                            true,
+                        )
                     }
                 };
 
@@ -257,11 +333,11 @@ pub fn ejecutar_escaneo(
                     tamano_mb,
                     ancho,
                     alto,
+                    audios,
                     es_nuevo,
                 }
             })
             .collect();
-
         let lista_nuevos = nuevas_entradas.into_inner().unwrap();
         let num_nuevos = lista_nuevos.len();
         if num_nuevos > 0 {
@@ -286,45 +362,50 @@ pub fn ejecutar_escaneo(
                 .collect()
         };
 
-        // Construir índice de búsqueda rápida (agrupado por series y películas sueltas)
-        let elementos_agrupados = crate::web::grouper::agrupar_videos(&videos_encontrados);
+        let elementos_agrupados = agrupar_videos(&videos_encontrados);
         let mut items_busqueda = Vec::with_capacity(elementos_agrupados.len());
 
         for elem in elementos_agrupados {
             match elem {
-                crate::web::grouper::ElementoTabla::VideoSuelto(v) => {
-                    items_busqueda.push(crate::models::ItemBuscadorGlobal {
+                ElementoTabla::VideoSuelto(v) => {
+                    items_busqueda.push(ItemBuscadorGlobal {
                         titulo: v.nombre.clone(),
                         detalle: "Película / Archivo".to_string(),
                         formato: v.extension.to_uppercase(),
                         calidad: format!(
                             "{} ({})",
                             v.resolucion,
-                            crate::web::grouper::etiqueta_calidad(v.ancho, v.alto)
+                            etiqueta_calidad(v.ancho, v.alto)
                         ),
-                        tamano: crate::web::pages::formatear_tamano(v.tamano_mb),
+                        audios: v.audios.clone(),
+                        tamano: formatear_tamano(v.tamano_mb),
                         ruta: v.ruta.clone(),
                     });
                 }
-                crate::web::grouper::ElementoTabla::SerieAgrupada {
+                ElementoTabla::SerieAgrupada {
                     nombre_serie,
                     ruta_carpeta,
                     episodios,
                 } => {
-                    let mut cals = std::collections::BTreeSet::new();
-                    let mut fmts = std::collections::BTreeSet::new();
+                    let mut cals = BTreeSet::new();
+                    let mut fmts = BTreeSet::new();
+                    let mut auds = BTreeSet::new();
                     let mut mb_tot = 0.0;
                     for ep in &episodios {
-                        cals.insert(crate::web::grouper::etiqueta_calidad(ep.ancho, ep.alto));
+                        cals.insert(etiqueta_calidad(ep.ancho, ep.alto));
                         fmts.insert(ep.extension.to_uppercase());
+                        for a in ep.audios.split(" / ") {
+                            auds.insert(a.to_string());
+                        }
                         mb_tot += ep.tamano_mb;
                     }
-                    items_busqueda.push(crate::models::ItemBuscadorGlobal {
+                    items_busqueda.push(ItemBuscadorGlobal {
                         titulo: format!("📁 {}", nombre_serie),
                         detalle: format!("{} episodios", episodios.len()),
                         formato: fmts.into_iter().collect::<Vec<_>>().join(" / "),
                         calidad: cals.into_iter().collect::<Vec<_>>().join(" / "),
-                        tamano: crate::web::pages::formatear_tamano(mb_tot),
+                        audios: auds.into_iter().collect::<Vec<_>>().join(" / "),
+                        tamano: formatear_tamano(mb_tot),
                         ruta: ruta_carpeta,
                     });
                 }
