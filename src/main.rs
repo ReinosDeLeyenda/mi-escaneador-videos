@@ -3,10 +3,10 @@
 mod cache;
 mod config;
 mod gui;
-mod html_gen;
 mod models;
 mod scanner;
 mod tree;
+mod web;
 
 use eframe::egui;
 use gui::VideoScannerApp;
