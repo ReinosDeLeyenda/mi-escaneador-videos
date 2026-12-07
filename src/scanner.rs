@@ -1,3 +1,4 @@
+use crate::cache::{CacheVideos, EntradaCache};
 use crate::html_gen::{formatear_tamano, generar_html_disco, generar_indice};
 use crate::models::{
     EstadisticasGraficos, EstadoCompartido, ObjetivoEscaneo, ResumenDisco, VideoInfo,
@@ -122,6 +123,8 @@ pub fn ejecutar_escaneo(
 ) {
     let archivo_indice = "index_videos.html";
     let mut resumenes: Vec<ResumenDisco> = Vec::new();
+    let mut cache = CacheVideos::cargar();
+    let mut hubo_nuevos_en_cache = false;
 
     for (idx, obj) in objetivos.iter().enumerate() {
         {
@@ -140,7 +143,7 @@ pub fn ejecutar_escaneo(
             let path = entry.path();
             if path.is_file() && es_video_valido(path) {
                 rutas_videos.push(path.to_path_buf());
-                if rutas_videos.len() % 30 == 0 {
+                if rutas_videos.len() % 50 == 0 {
                     let mut st = estado.lock().unwrap();
                     st.progresos[idx].estado =
                         format!("Buscando... ({} encontrados)", rutas_videos.len());
@@ -165,11 +168,14 @@ pub fn ejecutar_escaneo(
         {
             let mut st = estado.lock().unwrap();
             st.progresos[idx].total = total;
-            st.progresos[idx].estado = "Analizando resoluciones...".to_string();
+            st.progresos[idx].estado = "Comprobando caché y analizando nuevos...".to_string();
         }
         ctx.request_repaint();
 
         let contador = AtomicUsize::new(0);
+        let desde_cache = AtomicUsize::new(0);
+        let nuevas_entradas: Mutex<Vec<(String, EntradaCache)>> = Mutex::new(Vec::new());
+
         let videos_encontrados: Vec<VideoInfo> = rutas_videos
             .par_iter()
             .map(|path| {
@@ -184,18 +190,52 @@ pub fn ejecutar_escaneo(
                     .to_string_lossy()
                     .to_string();
                 let ruta = path.to_string_lossy().to_string();
-                let tamano_mb = path
-                    .metadata()
-                    .map(|m| m.len() as f64 / (1024.0 * 1024.0))
-                    .unwrap_or(0.0);
+                let (tamano_bytes, modificado_seg) = CacheVideos::obtener_metadatos_archivo(path);
+                let tamano_mb = tamano_bytes as f64 / (1024.0 * 1024.0);
 
-                let (resolucion, pixeles_totales, ancho, alto) = obtener_resolucion(path);
+                let datos_video = if let Some(entry) = cache.entradas.get(&ruta) {
+                    if entry.tamano_bytes == tamano_bytes && entry.modificado_seg == modificado_seg
+                    {
+                        desde_cache.fetch_add(1, Ordering::Relaxed);
+                        Some((
+                            entry.resolucion.clone(),
+                            entry.pixeles_totales,
+                            entry.ancho,
+                            entry.alto,
+                        ))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                let (resolucion, pixeles_totales, ancho, alto) = match datos_video {
+                    Some(cached) => cached,
+                    None => {
+                        let analizado = obtener_resolucion(path);
+                        if analizado.2 > 0 && analizado.3 > 0 {
+                            nuevas_entradas.lock().unwrap().push((
+                                ruta.clone(),
+                                EntradaCache {
+                                    tamano_bytes,
+                                    modificado_seg,
+                                    resolucion: analizado.0.clone(),
+                                    pixeles_totales: analizado.1,
+                                    ancho: analizado.2,
+                                    alto: analizado.3,
+                                },
+                            ));
+                        }
+                        analizado
+                    }
+                };
 
                 let procesados = contador.fetch_add(1, Ordering::Relaxed) + 1;
-                if procesados % 5 == 0 || procesados == total {
+                if procesados % 20 == 0 || procesados == total {
                     let mut st = estado.lock().unwrap();
                     st.progresos[idx].actual = procesados;
-                    st.progresos[idx].estado = format!("Analizando: {}", nombre);
+                    st.progresos[idx].estado = format!("Procesando: {}", nombre);
                     ctx.request_repaint();
                 }
 
@@ -212,6 +252,16 @@ pub fn ejecutar_escaneo(
             })
             .collect();
 
+        let lista_nuevos = nuevas_entradas.into_inner().unwrap();
+        let num_nuevos = lista_nuevos.len();
+        if num_nuevos > 0 {
+            hubo_nuevos_en_cache = true;
+            for (k, v) in lista_nuevos {
+                cache.entradas.insert(k, v);
+            }
+        }
+
+        let num_cacheados = desde_cache.load(Ordering::Relaxed);
         let tamano_total_mb: f64 = videos_encontrados.iter().map(|v| v.tamano_mb).sum();
         let stats = calcular_estadisticas(&videos_encontrados);
         let archivo_html = format!("reporte_{}.html", obj.id_limpio);
@@ -227,10 +277,8 @@ pub fn ejecutar_escaneo(
 
         let estado_final = match generar_html_disco(&resumen, &videos_encontrados, archivo_indice) {
             Ok(_) => format!(
-                "Completado: {} vídeos ({}) -> {}",
-                resumen.total_videos,
-                formatear_tamano(tamano_total_mb),
-                archivo_html
+                "Completado: {} vídeos ({} de caché, {} nuevos) -> {}",
+                resumen.total_videos, num_cacheados, num_nuevos, archivo_html
             ),
             Err(e) => format!("Error al guardar HTML: {}", e),
         };
@@ -244,6 +292,10 @@ pub fn ejecutar_escaneo(
         ctx.request_repaint();
 
         resumenes.push(resumen);
+    }
+
+    if hubo_nuevos_en_cache {
+        cache.guardar();
     }
 
     let mut st = estado.lock().unwrap();

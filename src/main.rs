@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod cache;
 mod config;
 mod gui;
 mod html_gen;
@@ -17,8 +18,8 @@ fn main() -> eframe::Result<()> {
 
     let opciones = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([680.0, 580.0])
-            .with_min_inner_size([520.0, 450.0]),
+            .with_inner_size([720.0, 680.0])
+            .with_min_inner_size([540.0, 480.0]),
         ..Default::default()
     };
 
