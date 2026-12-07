@@ -4,7 +4,7 @@ use crate::models::{
     VideoInfo,
 };
 use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
-use crate::web::pages::formatear_tamano;
+use crate::web::disco_page::formatear_tamano;
 use crate::web::{generar_html_disco, generar_indice};
 use eframe::egui;
 use rayon::prelude::*;

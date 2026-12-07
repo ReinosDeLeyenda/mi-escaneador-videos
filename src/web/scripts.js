@@ -97,6 +97,46 @@ function limpiarFiltrosDisco() {
     filtrar();
 }
 
+function copiarResultadosDisco() {
+    const filasPrincipales = document.querySelectorAll("#tabla > tbody > tr.fila-principal");
+    const lineas = ["Serie / Título\tFormato\tCalidad / Resolución\tAudio\tTamaño\tRuta"];
+
+    filasPrincipales.forEach(fila => {
+        if (fila.style.display === "none") return;
+
+        const cols = fila.children;
+        const titulo = cols[0].innerText.replace(/^[+-]\s*/, "").replace(/\s+NUEVOS?$/, "").trim();
+        const formato = cols[1].innerText.trim();
+        const calidad = cols[2].innerText.trim();
+        const audio = cols[3].innerText.trim();
+        const tamano = cols[4].innerText.trim();
+        const ruta = cols[5].innerText.trim();
+
+        lineas.push(`${titulo}\t${formato}\t${calidad}\t${audio}\t${tamano}\t${ruta}`);
+
+        const grupo = fila.getAttribute("data-grupo");
+        const filaDet = document.getElementById("det_" + grupo);
+        if (filaDet && filaDet.style.display !== "none") {
+            filaDet.querySelectorAll("tbody > tr").forEach(sf => {
+                if (sf.style.display === "none") return;
+                const sc = sf.children;
+                lineas.push(`   ↳ ${sc[0].innerText.trim()}\t${sc[1].innerText.trim()}\t${sc[2].innerText.trim()}\t${sc[3].innerText.trim()}\t${sc[4].innerText.trim()}\t${sc[5].innerText.trim()}`);
+            });
+        }
+    });
+
+    if (lineas.length <= 1) return;
+
+    navigator.clipboard.writeText(lineas.join("\n")).then(() => {
+        const btn = document.getElementById("btnCopiarDisco");
+        if (btn) {
+            const orig = btn.innerText;
+            btn.innerText = "✅ ¡Copiado!";
+            setTimeout(() => { btn.innerText = orig; }, 1800);
+        }
+    });
+}
+
 let ordenAscendente = true;
 function ordenarTabla(columna, tipo) {
     const tbody = document.querySelector("#tabla > tbody");
