@@ -86,6 +86,12 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
         .args([
             "-v",
             "error",
+            "-err_detect",
+            "ignore_err",
+            "-analyzeduration",
+            "50M",
+            "-probesize",
+            "50M",
             "-show_entries",
             "stream=codec_type,width,height:stream_tags=language",
             "-of",
@@ -95,9 +101,9 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
         .output();
 
     match salida {
-        Ok(out) if out.status.success() => {
+        Ok(out) => {
             let texto = String::from_utf8_lossy(&out.stdout);
-            let mut resolucion = "Sin pista de vídeo".to_string();
+            let mut resolucion = String::new();
             let mut pixeles = 0_u64;
             let mut ancho = 0_u64;
             let mut alto = 0_u64;
@@ -131,21 +137,34 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
                 }
             }
 
-            let audios_texto = if lista_audios.is_empty() {
-                "Sin audio".to_string()
+            if video_encontrado || !lista_audios.is_empty() {
+                let res_final = if video_encontrado {
+                    resolucion
+                } else {
+                    "Sin pista de vídeo".to_string()
+                };
+                let audios_texto = if lista_audios.is_empty() {
+                    "Sin audio".to_string()
+                } else {
+                    lista_audios.join(" / ")
+                };
+                return (res_final, pixeles, ancho, alto, audios_texto);
+            }
+
+            let err_msg = String::from_utf8_lossy(&out.stderr);
+            let motivo = err_msg
+                .lines()
+                .next()
+                .unwrap_or("Error al leer vídeo")
+                .trim();
+            let resumen_err = if motivo.is_empty() {
+                "Error al leer vídeo".to_string()
             } else {
-                lista_audios.join(" / ")
+                format!("Error: {}", motivo.chars().take(45).collect::<String>())
             };
 
-            (resolucion, pixeles, ancho, alto, audios_texto)
+            (resumen_err, 0, 0, 0, "-".to_string())
         }
-        Ok(_) => (
-            "Error al leer vídeo".to_string(),
-            0,
-            0,
-            0,
-            "-".to_string(),
-        ),
         Err(_) => (
             "Error / Sin ffprobe".to_string(),
             0,
