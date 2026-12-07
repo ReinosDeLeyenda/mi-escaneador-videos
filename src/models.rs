@@ -41,6 +41,16 @@ pub struct VideoInfo {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+pub struct ItemBuscadorGlobal {
+    pub titulo: String,
+    pub detalle: String,
+    pub formato: String,
+    pub calidad: String,
+    pub tamano: String,
+    pub ruta: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ResumenDisco {
     pub id_disco: String,
     pub letra_limpia: String,
@@ -57,6 +67,8 @@ pub struct ResumenDisco {
     pub conectado: bool,
     #[serde(default)]
     pub fecha_escaneo: String,
+    #[serde(default)]
+    pub items_busqueda: Vec<ItemBuscadorGlobal>,
 }
 
 #[derive(Clone)]

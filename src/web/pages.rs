@@ -176,13 +176,34 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
 
     let mut stats_globales = EstadisticasGraficos::default();
     let mut novedades_globales: Vec<(&str, &VideoInfo)> = Vec::new();
+    let mut catalogo_js = Vec::new();
 
     for r in resumenes {
         stats_globales.sumar(&r.stats);
         for nov in &r.novedades {
             novedades_globales.push((r.letra_limpia.as_str(), nov));
         }
+        for item in &r.items_busqueda {
+            catalogo_js.push(serde_json::json!({
+                "disco": r.letra_limpia,
+                "archivo": r.archivo_html,
+                "conectado": r.conectado,
+                "titulo": item.titulo,
+                "detalle": item.detalle,
+                "formato": item.formato,
+                "calidad": item.calidad,
+                "tamano": item.tamano,
+                "ruta": item.ruta
+            }));
+        }
     }
+
+    // Guardar datos para el buscador global instantáneo
+    let contenido_js = format!(
+        "window.CATALOGO_GLOBAL = {};",
+        serde_json::to_string(&catalogo_js).unwrap_or_else(|_| "[]".to_string())
+    );
+    fs::write("catalogo_global.js", contenido_js)?;
 
     let mut html = format!(
         "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\"><title>Índice General de Vídeos</title><style>{} body {{ max-width: 1150px; }}</style></head><body>",
@@ -195,6 +216,29 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
         total_global_videos,
         formatear_tamano(total_global_mb)
     ));
+
+    // Caja del Buscador Global
+    html.push_str(
+        r##"<div class="buscador-global-box">
+            <input type="text" id="buscadorGlobal" onkeyup="buscarGlobal()" placeholder="🔍 Buscar en TODOS los discos (conectados y desconectados): serie, película, calidad, ruta...">
+            <div id="infoBusquedaGlobal" style="margin-top:0.5rem; font-size:0.88rem; color:#475569;"></div>
+            <div id="contenedorResultados" class="resultados-globales" style="display:none;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Disco / Ubicación</th>
+                            <th>Serie / Título</th>
+                            <th>Info</th>
+                            <th>Calidad</th>
+                            <th>Tamaño</th>
+                            <th>Ruta</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cuerpoResultados"></tbody>
+                </table>
+            </div>
+        </div>"##,
+    );
 
     html.push_str(&bloque_quesitos_html(&stats_globales));
     html.push_str(&bloque_novedades_html(
@@ -236,7 +280,68 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
         ));
     }
 
-    html.push_str("</div></body></html>");
+    html.push_str(
+        r##"</div>
+        <script src="catalogo_global.js"></script>
+        <script>
+            function escaparHtml(str) {
+                return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+            }
+
+            function buscarGlobal() {
+                const q = document.getElementById("buscadorGlobal").value.trim().toLowerCase();
+                const cont = document.getElementById("contenedorResultados");
+                const cuerpo = document.getElementById("cuerpoResultados");
+                const info = document.getElementById("infoBusquedaGlobal");
+
+                if (q.length < 2) {
+                    cont.style.display = "none";
+                    info.innerText = "";
+                    return;
+                }
+
+                const datos = window.CATALOGO_GLOBAL || [];
+                const coincidencias = [];
+                for (let i = 0; i < datos.length; i++) {
+                    const item = datos[i];
+                    const texto = (item.titulo + " " + item.disco + " " + item.calidad + " " + item.formato + " " + item.ruta).toLowerCase();
+                    if (texto.includes(q)) {
+                        coincidencias.push(item);
+                        if (coincidencias.length >= 150) break;
+                    }
+                }
+
+                cont.style.display = "block";
+                if (coincidencias.length === 0) {
+                    info.innerText = "No se encontraron coincidencias en ningún disco.";
+                    cuerpo.innerHTML = "";
+                    return;
+                }
+
+                info.innerText = coincidencias.length >= 150
+                    ? "Mostrando los primeros 150 resultados (afina la búsqueda para filtrar más):"
+                    : `Se encontraron ${coincidencias.length} coincidencias:`;
+
+                let filas = "";
+                for (const it of coincidencias) {
+                    const cls = it.conectado ? "link-disco-res" : "link-disco-res link-disco-off";
+                    const tagOff = it.conectado ? "" : " (Off)";
+                    filas += `<tr>
+                        <td><a href="${escaparHtml(it.archivo)}" class="${cls}">${escaparHtml(it.disco)}${tagOff}</a></td>
+                        <td><strong>${escaparHtml(it.titulo)}</strong></td>
+                        <td>${escaparHtml(it.detalle)} · <span class="badge">${escaparHtml(it.formato)}</span></td>
+                        <td>${escaparHtml(it.calidad)}</td>
+                        <td>${escapar_tamano(it.tamano)}</td>
+                        <td class="ruta">${escaparHtml(it.ruta)}</td>
+                    </tr>`;
+                }
+                cuerpo.innerHTML = filas;
+            }
+            function escapar_tamano(t) { return escaparHtml(t); }
+        </script>
+        </body></html>"##,
+    );
+
     fs::write(archivo_indice, html)?;
     Ok(())
 }

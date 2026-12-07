@@ -286,6 +286,51 @@ pub fn ejecutar_escaneo(
                 .collect()
         };
 
+        // Construir índice de búsqueda rápida (agrupado por series y películas sueltas)
+        let elementos_agrupados = crate::web::grouper::agrupar_videos(&videos_encontrados);
+        let mut items_busqueda = Vec::with_capacity(elementos_agrupados.len());
+
+        for elem in elementos_agrupados {
+            match elem {
+                crate::web::grouper::ElementoTabla::VideoSuelto(v) => {
+                    items_busqueda.push(crate::models::ItemBuscadorGlobal {
+                        titulo: v.nombre.clone(),
+                        detalle: "Película / Archivo".to_string(),
+                        formato: v.extension.to_uppercase(),
+                        calidad: format!(
+                            "{} ({})",
+                            v.resolucion,
+                            crate::web::grouper::etiqueta_calidad(v.ancho, v.alto)
+                        ),
+                        tamano: crate::web::pages::formatear_tamano(v.tamano_mb),
+                        ruta: v.ruta.clone(),
+                    });
+                }
+                crate::web::grouper::ElementoTabla::SerieAgrupada {
+                    nombre_serie,
+                    ruta_carpeta,
+                    episodios,
+                } => {
+                    let mut cals = std::collections::BTreeSet::new();
+                    let mut fmts = std::collections::BTreeSet::new();
+                    let mut mb_tot = 0.0;
+                    for ep in &episodios {
+                        cals.insert(crate::web::grouper::etiqueta_calidad(ep.ancho, ep.alto));
+                        fmts.insert(ep.extension.to_uppercase());
+                        mb_tot += ep.tamano_mb;
+                    }
+                    items_busqueda.push(crate::models::ItemBuscadorGlobal {
+                        titulo: format!("📁 {}", nombre_serie),
+                        detalle: format!("{} episodios", episodios.len()),
+                        formato: fmts.into_iter().collect::<Vec<_>>().join(" / "),
+                        calidad: cals.into_iter().collect::<Vec<_>>().join(" / "),
+                        tamano: crate::web::pages::formatear_tamano(mb_tot),
+                        ruta: ruta_carpeta,
+                    });
+                }
+            }
+        }
+
         let resumen = ResumenDisco {
             id_disco: obj.id_limpio.clone(),
             letra_limpia: obj.titulo.clone(),
@@ -298,6 +343,7 @@ pub fn ejecutar_escaneo(
             es_primer_escaneo: cache_estaba_vacia,
             conectado: true,
             fecha_escaneo: "Actualizado hoy".to_string(),
+            items_busqueda,
         };
 
         let estado_final = match generar_html_disco(&resumen, &videos_encontrados, archivo_indice) {
