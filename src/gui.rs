@@ -140,10 +140,18 @@ impl eframe::App for VideoScannerApp {
             ui.label(egui::RichText::new("Selecciona los discos y directorios a analizar:").strong());
             ui.add_space(4.0);
 
+            let tiene_progresos = !self.estado.lock().unwrap().progresos.is_empty();
+            let alto_disponible = ui.available_height();
+            let alto_selector = if tiene_progresos {
+                (alto_disponible * 0.35).max(110.0)
+            } else {
+                (alto_disponible - 90.0).max(150.0)
+            };
+
             let mut indice_a_borrar: Option<usize> = None;
             egui::ScrollArea::vertical()
                 .id_salt("lista_objetivos")
-                .max_height(200.0)
+                .max_height(alto_selector)
                 .show(ui, |ui| {
                     for (i, obj) in self.objetivos.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
@@ -234,9 +242,12 @@ impl eframe::App for VideoScannerApp {
                 ui.label(egui::RichText::new("Progreso por ubicación:").strong());
                 ui.add_space(4.0);
 
+                let reserva_banner = if st.mensaje_final.is_some() { 45.0 } else { 10.0 };
+                let alto_progreso = (ui.available_height() - reserva_banner).max(120.0);
+
                 egui::ScrollArea::vertical()
                     .id_salt("lista_progresos")
-                    .max_height(210.0)
+                    .max_height(alto_progreso)
                     .show(ui, |ui| {
                         for prog in &st.progresos {
                             ui.group(|ui| {
