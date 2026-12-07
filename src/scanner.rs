@@ -124,6 +124,7 @@ pub fn ejecutar_escaneo(
     let archivo_indice = "index_videos.html";
     let mut resumenes: Vec<ResumenDisco> = Vec::new();
     let mut cache = CacheVideos::cargar();
+    let cache_estaba_vacia = cache.entradas.is_empty();
     let mut hubo_nuevos_en_cache = false;
 
     for (idx, obj) in objetivos.iter().enumerate() {
@@ -210,8 +211,8 @@ pub fn ejecutar_escaneo(
                     None
                 };
 
-                let (resolucion, pixeles_totales, ancho, alto) = match datos_video {
-                    Some(cached) => cached,
+                let (resolucion, pixeles_totales, ancho, alto, es_nuevo) = match datos_video {
+                    Some(cached) => (cached.0, cached.1, cached.2, cached.3, false),
                     None => {
                         let analizado = obtener_resolucion(path);
                         if analizado.2 > 0 && analizado.3 > 0 {
@@ -227,7 +228,7 @@ pub fn ejecutar_escaneo(
                                 },
                             ));
                         }
-                        analizado
+                        (analizado.0, analizado.1, analizado.2, analizado.3, true)
                     }
                 };
 
@@ -248,6 +249,7 @@ pub fn ejecutar_escaneo(
                     tamano_mb,
                     ancho,
                     alto,
+                    es_nuevo,
                 }
             })
             .collect();
@@ -266,6 +268,16 @@ pub fn ejecutar_escaneo(
         let stats = calcular_estadisticas(&videos_encontrados);
         let archivo_html = format!("reporte_{}.html", obj.id_limpio);
 
+        let novedades: Vec<VideoInfo> = if cache_estaba_vacia {
+            Vec::new()
+        } else {
+            videos_encontrados
+                .iter()
+                .filter(|v| v.es_nuevo)
+                .cloned()
+                .collect()
+        };
+
         let resumen = ResumenDisco {
             letra_limpia: obj.titulo.clone(),
             etiqueta: obj.etiqueta.clone(),
@@ -273,6 +285,8 @@ pub fn ejecutar_escaneo(
             total_videos: videos_encontrados.len(),
             tamano_total_mb,
             stats,
+            novedades,
+            es_primer_escaneo: cache_estaba_vacia,
         };
 
         let estado_final = match generar_html_disco(&resumen, &videos_encontrados, archivo_indice) {

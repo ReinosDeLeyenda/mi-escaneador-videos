@@ -26,6 +26,7 @@ impl EstadisticasGraficos {
     }
 }
 
+#[derive(Clone)]
 pub struct VideoInfo {
     pub ruta: String,
     pub nombre: String,
@@ -35,6 +36,7 @@ pub struct VideoInfo {
     pub tamano_mb: f64,
     pub ancho: u64,
     pub alto: u64,
+    pub es_nuevo: bool,
 }
 
 #[derive(Clone)]
@@ -45,6 +47,8 @@ pub struct ResumenDisco {
     pub total_videos: usize,
     pub tamano_total_mb: f64,
     pub stats: EstadisticasGraficos,
+    pub novedades: Vec<VideoInfo>,
+    pub es_primer_escaneo: bool,
 }
 
 #[derive(Clone)]

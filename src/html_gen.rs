@@ -90,8 +90,74 @@ fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
     )
 }
 
-const CSS_QUESITOS: &str = r##"
-        .quesitos-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 1.2rem; margin-bottom: 1.5rem; }
+fn bloque_novedades_html(items: &[(&str, &VideoInfo)], es_primer_escaneo: bool) -> String {
+    if es_primer_escaneo {
+        return String::from(
+            r##"<div class="novedades-box novedades-vacio">
+                <strong>✨ Novedades entre escaneos:</strong> Primer escaneo registrado. En futuras ejecuciones aparecerán aquí los vídeos nuevos añadidos.
+            </div>"##,
+        );
+    }
+
+    if items.is_empty() {
+        return String::from(
+            r##"<div class="novedades-box novedades-vacio">
+                <strong>✨ Novedades entre escaneos:</strong> No se han detectado vídeos nuevos desde el último escaneo.
+            </div>"##,
+        );
+    }
+
+    let mut html = format!(
+        r##"<details class="novedades-box novedades-con-datos" open>
+            <summary>✨ Novedades desde el último escaneo: <strong>{} vídeos nuevos</strong> (clic para desplegar/ocultar)</summary>
+            <div class="novedades-lista">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Ubicación</th>
+                            <th>Nombre</th>
+                            <th>Formato</th>
+                            <th>Resolución</th>
+                            <th>Tamaño</th>
+                            <th>Ruta</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+"##,
+        items.len()
+    );
+
+    for (ubicacion, v) in items {
+        html.push_str(&format!(
+            "<tr>
+                <td><span class=\"badge\">{}</span></td>
+                <td><strong>{}</strong></td>
+                <td>{}</td>
+                <td>{}</td>
+                <td>{:.2} MB</td>
+                <td class=\"ruta\">{}</td>
+            </tr>\n",
+            encode_text(ubicacion),
+            encode_text(&v.nombre),
+            encode_text(&v.extension.to_uppercase()),
+            encode_text(&v.resolucion),
+            v.tamano_mb,
+            encode_text(&v.ruta)
+        ));
+    }
+
+    html.push_str(
+        r##"                    </tbody>
+                </table>
+            </div>
+        </details>"##,
+    );
+
+    html
+}
+
+const CSS_COMUN: &str = r##"
+        .quesitos-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 1.2rem; margin-bottom: 1.2rem; }
         .quesito-card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem 1.3rem; box-shadow: 0 2px 5px rgba(0,0,0,0.04); }
         .quesito-titulo { font-weight: 700; color: #0f172a; margin-bottom: 0.7rem; font-size: 0.95rem; border-bottom: 1px solid #f1f5f9; padding-bottom: 0.4rem; }
         .quesito-contenido { display: flex; align-items: center; gap: 1.4rem; }
@@ -100,6 +166,15 @@ const CSS_QUESITOS: &str = r##"
         .dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
         .leyenda-lbl { flex-grow: 1; color: #334155; }
         .leyenda-pct { color: #64748b; font-size: 0.82rem; }
+        .novedades-box { border-radius: 8px; padding: 0.9rem 1.2rem; margin-bottom: 1.5rem; font-size: 0.95rem; }
+        .novedades-vacio { background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; }
+        .novedades-con-datos { background: #f0fdf4; border: 1px solid #86efac; color: #14532d; }
+        .novedades-con-datos summary { cursor: pointer; font-size: 1rem; user-select: none; }
+        .novedades-lista { margin-top: 0.9rem; max-height: 280px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #bbf7d0; }
+        .novedades-lista table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        .novedades-lista th { background: #166534; color: white; padding: 0.55rem 0.8rem; text-align: left; position: sticky; top: 0; }
+        .novedades-lista td { padding: 0.55rem 0.8rem; border-bottom: 1px solid #e2e8f0; color: #1e293b; }
+        .badge-nuevo { background: #16a34a; color: white; padding: 0.15rem 0.45rem; border-radius: 4px; font-size: 0.72em; font-weight: 700; margin-left: 0.4rem; }
 "##;
 
 pub fn generar_html_disco(
@@ -126,17 +201,17 @@ pub fn generar_html_disco(
         h1 { color: #0f172a; margin: 0.2rem 0; }
         .stats { margin-bottom: 1rem; font-size: 1.05rem; color: #475569; }
         input { padding: 0.6rem 1rem; width: 380px; margin-bottom: 1.2rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.95rem; }
-        table { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 2px 6px rgba(0,0,0,0.06); border-radius: 8px; overflow: hidden; }
-        th, td { padding: 0.85rem 1rem; text-align: left; border-bottom: 1px solid #e2e8f0; }
-        th { background: #0f172a; color: white; cursor: pointer; user-select: none; }
-        th:hover { background: #1e293b; }
-        th::after { content: ' ⇅'; font-size: 0.8em; opacity: 0.6; }
-        tr:hover { background: #f1f5f9; }
+        table#tabla { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 2px 6px rgba(0,0,0,0.06); border-radius: 8px; overflow: hidden; }
+        table#tabla th, table#tabla td { padding: 0.85rem 1rem; text-align: left; border-bottom: 1px solid #e2e8f0; }
+        table#tabla th { background: #0f172a; color: white; cursor: pointer; user-select: none; }
+        table#tabla th:hover { background: #1e293b; }
+        table#tabla th::after { content: ' ⇅'; font-size: 0.8em; opacity: 0.6; }
+        table#tabla tr:hover { background: #f1f5f9; }
         .badge { padding: 0.25rem 0.6rem; border-radius: 4px; font-size: 0.8em; font-weight: 600; background: #e2e8f0; color: #334155; }
         .ruta { font-size: 0.85rem; color: #64748b; word-break: break-all; }
 "##,
     );
-    html.push_str(CSS_QUESITOS);
+    html.push_str(CSS_COMUN);
     html.push_str(
         r##"    </style>
 </head>
@@ -164,6 +239,16 @@ pub fn generar_html_disco(
 
     html.push_str(&bloque_quesitos_html(&resumen.stats));
 
+    let novedades_disco: Vec<(&str, &VideoInfo)> = resumen
+        .novedades
+        .iter()
+        .map(|v| (resumen.letra_limpia.as_str(), v))
+        .collect();
+    html.push_str(&bloque_novedades_html(
+        &novedades_disco,
+        resumen.es_primer_escaneo,
+    ));
+
     html.push_str(
         r##"    <input type="text" id="buscador" onkeyup="filtrar()" placeholder="Filtrar por nombre, formato, resolución o ruta...">
     <table id="tabla">
@@ -181,15 +266,22 @@ pub fn generar_html_disco(
     );
 
     for v in videos {
+        let etiqueta_nuevo = if v.es_nuevo && !resumen.es_primer_escaneo {
+            "<span class=\"badge-nuevo\">NUEVO</span>"
+        } else {
+            ""
+        };
+
         html.push_str(&format!(
             "<tr>
-                <td><strong>{}</strong></td>
+                <td><strong>{}</strong>{}</td>
                 <td><span class=\"badge\">{}</span></td>
                 <td data-valor=\"{}\">{}</td>
                 <td data-valor=\"{:.4}\">{:.2} MB</td>
                 <td class=\"ruta\">{}</td>
             </tr>\n",
             encode_text(&v.nombre),
+            etiqueta_nuevo,
             encode_text(&v.extension.to_uppercase()),
             v.pixeles_totales,
             encode_text(&v.resolucion),
@@ -245,9 +337,16 @@ pub fn generar_html_disco(
 pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::Result<()> {
     let total_global_videos: usize = resumenes.iter().map(|r| r.total_videos).sum();
     let total_global_mb: f64 = resumenes.iter().map(|r| r.tamano_total_mb).sum();
+    let es_primer_global = resumenes.iter().all(|r| r.es_primer_escaneo);
+
     let mut stats_globales = EstadisticasGraficos::default();
+    let mut novedades_globales: Vec<(&str, &VideoInfo)> = Vec::new();
+
     for r in resumenes {
         stats_globales.sumar(&r.stats);
+        for nov in &r.novedades {
+            novedades_globales.push((r.letra_limpia.as_str(), nov));
+        }
     }
 
     let mut html = format!(
@@ -257,7 +356,7 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
     <meta charset="UTF-8">
     <title>Índice General de Vídeos</title>
     <style>
-        body {{ font-family: 'Segoe UI', system-ui, sans-serif; margin: 2rem; background: #f8fafc; color: #1e293b; max-width: 1100px; }}
+        body {{ font-family: 'Segoe UI', system-ui, sans-serif; margin: 2rem; background: #f8fafc; color: #1e293b; max-width: 1150px; }}
         h1 {{ color: #0f172a; margin-bottom: 0.6rem; }}
         .resumen-global {{ background: #0f172a; color: white; padding: 1.2rem 1.5rem; border-radius: 8px; margin-bottom: 1.5rem; display: flex; gap: 3rem; }}
         .resumen-item span {{ display: block; font-size: 0.85rem; color: #94a3b8; }}
@@ -268,6 +367,8 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
         .disco-titulo {{ font-size: 1.25rem; font-weight: 700; color: #0f172a; margin-bottom: 0.3rem; }}
         .disco-etiqueta {{ font-size: 0.9rem; color: #64748b; margin-bottom: 1rem; }}
         .disco-datos {{ display: flex; justify-content: space-between; border-top: 1px solid #f1f5f9; padding-top: 0.8rem; font-size: 0.95rem; }}
+        .badge {{ padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8em; font-weight: 600; background: #e2e8f0; color: #334155; }}
+        .ruta {{ font-size: 0.82rem; color: #64748b; word-break: break-all; }}
 {}
     </style>
 </head>
@@ -288,13 +389,17 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
         </div>
     </div>
 "##,
-        CSS_QUESITOS,
+        CSS_COMUN,
         resumenes.len(),
         total_global_videos,
         formatear_tamano(total_global_mb)
     );
 
     html.push_str(&bloque_quesitos_html(&stats_globales));
+    html.push_str(&bloque_novedades_html(
+        &novedades_globales,
+        es_primer_global,
+    ));
     html.push_str("    <div class=\"grid\">\n");
 
     for r in resumenes {
@@ -304,13 +409,23 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
             r.etiqueta.clone()
         };
 
+        let badge_nov_disco = if !r.novedades.is_empty() {
+            format!(
+                "<span class=\"badge-nuevo\">+{}</span>",
+                r.novedades.len()
+            )
+        } else {
+            String::new()
+        };
+
         html.push_str(&format!(
             "<a href=\"{}\" class=\"card\">\n",
             encode_text(&r.archivo_html)
         ));
         html.push_str(&format!(
-            "<div class=\"disco-titulo\">{}</div>\n",
-            encode_text(&r.letra_limpia)
+            "<div class=\"disco-titulo\">{}{}</div>\n",
+            encode_text(&r.letra_limpia),
+            badge_nov_disco
         ));
         html.push_str(&format!(
             "<div class=\"disco-etiqueta\">{}</div>\n",
