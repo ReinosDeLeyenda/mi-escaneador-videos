@@ -3,8 +3,8 @@ use crate::models::{
     EstadisticasGraficos, EstadoCompartido, ItemBuscadorGlobal, ObjetivoEscaneo, ResumenDisco,
     VideoInfo,
 };
-use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
 use crate::web::disco_page::formatear_tamano;
+use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
 use crate::web::{generar_html_disco, generar_indice};
 use eframe::egui;
 use rayon::prelude::*;
@@ -133,7 +133,6 @@ fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String)
 }
 
 pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, String) {
-    // Intento 1: Lectura rápida y tolerante a errores leves (sin opciones inválidas)
     let salida = Command::new("ffprobe.exe")
         .creation_flags(CREATE_NO_WINDOW)
         .args([
@@ -156,7 +155,6 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
         }
     }
 
-    // Intento 2 (Rescate): Para archivos con índices dañados o bytes nulos al inicio
     let salida_rescate = Command::new("ffprobe.exe")
         .creation_flags(CREATE_NO_WINDOW)
         .args([
@@ -415,7 +413,7 @@ pub fn ejecutar_escaneo(
                 .collect()
         };
 
-        let elementos_agrupados = agrupar_videos(&videos_encontrados);
+        let elementos_agrupados = agrupar_videos(&videos_encontrados, obj.es_peliculas);
         let mut items_busqueda = Vec::with_capacity(elementos_agrupados.len());
 
         for elem in elementos_agrupados {
@@ -452,9 +450,10 @@ pub fn ejecutar_escaneo(
                         }
                         mb_tot += ep.tamano_mb;
                     }
+                    let unidad = if obj.es_peliculas { "pelis" } else { "episodios" };
                     items_busqueda.push(ItemBuscadorGlobal {
                         titulo: format!("📁 {}", nombre_serie),
-                        detalle: format!("{} episodios", episodios.len()),
+                        detalle: format!("{} {}", episodios.len(), unidad),
                         formato: fmts.into_iter().collect::<Vec<_>>().join(" / "),
                         calidad: cals.into_iter().collect::<Vec<_>>().join(" / "),
                         audios: auds.into_iter().collect::<Vec<_>>().join(" / "),
@@ -478,6 +477,7 @@ pub fn ejecutar_escaneo(
             conectado: true,
             fecha_escaneo: "Actualizado hoy".to_string(),
             items_busqueda,
+            es_peliculas: obj.es_peliculas,
         };
 
         let estado_final = match generar_html_disco(&resumen, &videos_encontrados, archivo_indice) {

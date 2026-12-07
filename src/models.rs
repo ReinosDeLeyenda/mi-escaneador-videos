@@ -72,6 +72,8 @@ pub struct ResumenDisco {
     pub fecha_escaneo: String,
     #[serde(default)]
     pub items_busqueda: Vec<ItemBuscadorGlobal>,
+    #[serde(default)]
+    pub es_peliculas: bool,
 }
 
 #[derive(Clone)]
@@ -81,6 +83,7 @@ pub struct ObjetivoEscaneo {
     pub etiqueta: String,
     pub ruta: PathBuf,
     pub carpetas_excluidas: HashSet<PathBuf>,
+    pub es_peliculas: bool,
 }
 
 #[derive(Clone)]

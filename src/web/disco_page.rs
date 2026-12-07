@@ -36,7 +36,7 @@ pub fn generar_html_disco(
     videos: &[VideoInfo],
     archivo_indice: &str,
 ) -> io::Result<()> {
-    let elementos = agrupar_videos(videos);
+    let elementos = agrupar_videos(videos, resumen.es_peliculas);
     let mut idiomas_disco: BTreeSet<String> = BTreeSet::new();
     for v in videos {
         for a in v.audios.split(" / ") {
@@ -56,12 +56,25 @@ pub fn generar_html_disco(
         CSS
     );
 
+    let tiene_grupos = elementos
+        .iter()
+        .any(|e| matches!(e, ElementoTabla::SerieAgrupada { .. }));
+
+    let sub_stats = if !tiene_grupos {
+        format!("Vídeos totales: <strong>{}</strong>", resumen.total_videos)
+    } else {
+        format!(
+            "Vídeos totales: <strong>{}</strong> ({} entradas agrupadas)",
+            resumen.total_videos,
+            elementos.len()
+        )
+    };
+
     html.push_str(&format!(
-        "<div class=\"top-bar\"><div><h1>{}{}</h1><div class=\"stats\">Vídeos totales: <strong>{}</strong> ({} entradas agrupadas) | Espacio total: <strong>{}</strong></div></div><a href=\"{}\" class=\"btn-volver\">← Volver al Índice</a></div>",
+        "<div class=\"top-bar\"><div><h1>{}{}</h1><div class=\"stats\">{} | Espacio total: <strong>{}</strong></div></div><a href=\"{}\" class=\"btn-volver\">← Volver al Índice</a></div>",
         encode_text(&resumen.letra_limpia),
         titulo_etiqueta,
-        resumen.total_videos,
-        elementos.len(),
+        sub_stats,
         formatear_tamano(resumen.tamano_total_mb),
         encode_text(archivo_indice)
     ));
@@ -78,14 +91,28 @@ pub fn generar_html_disco(
         resumen.es_primer_escaneo,
     ));
 
+    let botones_series = if !tiene_grupos {
+        ""
+    } else {
+        "<button class=\"btn-sec\" onclick=\"toggleTodasSeries(true)\">+ Expandir</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(false)\">- Contraer</button>"
+    };
+
     html.push_str(&format!(
-        "<div class=\"controles-tabla barra-filtros\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por título, serie o ruta...\"><select id=\"filtroCalidad\" class=\"select-filtro\" onchange=\"filtrar()\"><option value=\"\">🎬 Todas las calidades</option><option value=\"UHD (4K)\">UHD (4K)</option><option value=\"FHD (1080p)\">FHD (1080p)</option><option value=\"HD (720p)\">HD (720p)</option><option value=\"SD / Otras\">SD / Otras</option></select><select id=\"filtroAudio\" class=\"select-filtro\" onchange=\"filtrar()\">{}</select><button class=\"btn-sec\" onclick=\"limpiarFiltrosDisco()\">✖ Limpiar</button><button class=\"btn-sec\" id=\"btnCopiarDisco\" onclick=\"copiarResultadosDisco()\">📋 Copiar</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(true)\">+ Expandir series</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(false)\">- Contraer</button></div>",
-        construir_opciones_idioma(&idiomas_disco)
+        "<div class=\"controles-tabla barra-filtros\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por título, serie o ruta...\"><select id=\"filtroCalidad\" class=\"select-filtro\" onchange=\"filtrar()\"><option value=\"\">🎬 Todas las calidades</option><option value=\"UHD (4K)\">UHD (4K)</option><option value=\"FHD (1080p)\">FHD (1080p)</option><option value=\"HD (720p)\">HD (720p)</option><option value=\"SD / Otras\">SD / Otras</option></select><select id=\"filtroAudio\" class=\"select-filtro\" onchange=\"filtrar()\">{}</select><button class=\"btn-sec\" onclick=\"limpiarFiltrosDisco()\">✖ Limpiar</button><button class=\"btn-sec\" id=\"btnCopiarDisco\" onclick=\"copiarResultadosDisco()\">📋 Copiar</button>{}</div>",
+        construir_opciones_idioma(&idiomas_disco),
+        botones_series
     ));
 
-    html.push_str(
-        "<table id=\"tabla\"><thead><tr><th onclick=\"ordenarTabla(0, 'texto')\">Serie / Título</th><th onclick=\"ordenarTabla(1, 'texto')\">Formato</th><th onclick=\"ordenarTabla(2, 'numero')\">Calidad / Resolución</th><th onclick=\"ordenarTabla(3, 'texto')\">Audio</th><th onclick=\"ordenarTabla(4, 'numero')\">Tamaño Total</th><th onclick=\"ordenarTabla(5, 'texto')\">Ruta</th></tr></thead><tbody>",
-    );
+    let col_titulo = if resumen.es_peliculas {
+        "Título / Saga"
+    } else {
+        "Serie / Título"
+    };
+
+    html.push_str(&format!(
+        "<table id=\"tabla\"><thead><tr><th onclick=\"ordenarTabla(0, 'texto')\">{}</th><th onclick=\"ordenarTabla(1, 'texto')\">Formato</th><th onclick=\"ordenarTabla(2, 'numero')\">Calidad / Resolución</th><th onclick=\"ordenarTabla(3, 'texto')\">Audio</th><th onclick=\"ordenarTabla(4, 'numero')\">Tamaño Total</th><th onclick=\"ordenarTabla(5, 'texto')\">Ruta</th></tr></thead><tbody>",
+        col_titulo
+    ));
 
     for (idx_grupo, elem) in elementos.iter().enumerate() {
         match elem {
@@ -151,8 +178,10 @@ pub fn generar_html_disco(
                     ""
                 };
 
+                let unidad_item = if resumen.es_peliculas { "pelis" } else { "eps." };
+
                 html.push_str(&format!(
-                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} eps.</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} {}</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
                     id_det,
                     encode_text(&calidades_texto),
                     encode_text(&audios_texto),
@@ -160,6 +189,7 @@ pub fn generar_html_disco(
                     id_det,
                     encode_text(nombre_serie),
                     episodios.len(),
+                    unidad_item,
                     badge_nuevo,
                     encode_text(&formatos_texto),
                     max_pixeles,
@@ -171,7 +201,7 @@ pub fn generar_html_disco(
                 ));
 
                 html.push_str(&format!(
-                    "<tr class=\"fila-detalles\" id=\"det_{}\" style=\"display: none;\"><td colspan=\"6\"><table class=\"subtabla-eps\"><thead><tr><th>Capítulo</th><th>Formato</th><th>Resolución</th><th>Audio</th><th>Tamaño</th><th>Ruta Completa</th></tr></thead><tbody>",
+                    "<tr class=\"fila-detalles\" id=\"det_{}\" style=\"display: none;\"><td colspan=\"6\"><table class=\"subtabla-eps\"><thead><tr><th>Título</th><th>Formato</th><th>Resolución</th><th>Audio</th><th>Tamaño</th><th>Ruta Completa</th></tr></thead><tbody>",
                     id_det
                 ));
 

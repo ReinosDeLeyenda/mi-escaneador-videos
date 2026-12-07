@@ -36,18 +36,42 @@ fn es_carpeta_temporada(nombre: &str) -> bool {
     false
 }
 
+fn es_carpeta_contenedor_sagas(nombre: &str) -> bool {
+    let lower = nombre.trim().to_lowercase();
+    lower.contains("multilogia")
+        || lower.contains("multilogía")
+        || lower.contains("saga")
+        || lower.contains("trilogia")
+        || lower.contains("trilogía")
+        || lower.contains("coleccion")
+        || lower.contains("colección")
+}
+
+fn detectar_saga_en_multilogias(ruta_archivo: &str) -> Option<(String, String)> {
+    let path = Path::new(ruta_archivo);
+    let mut padre_actual = path.parent()?;
+
+    while let Some(abuelo) = padre_actual.parent() {
+        if let Some(nombre_abuelo) = abuelo.file_name().and_then(|n| n.to_str()) {
+            if es_carpeta_contenedor_sagas(nombre_abuelo) {
+                if let Some(nombre_saga) = padre_actual.file_name().and_then(|n| n.to_str()) {
+                    return Some((
+                        nombre_saga.to_string(),
+                        padre_actual.to_string_lossy().to_string(),
+                    ));
+                }
+            }
+        }
+        padre_actual = abuelo;
+    }
+
+    None
+}
+
 fn detectar_grupo_serie(ruta_archivo: &str) -> Option<(String, String)> {
     let path = Path::new(ruta_archivo);
     let padre = path.parent()?;
     let nombre_padre = padre.file_name()?.to_str()?;
-
-    let lower_padre = nombre_padre.to_lowercase();
-    if matches!(
-        lower_padre.as_str(),
-        "hd" | "dvdrip" | "screener" | "peliculas" | "peliculas uhd" | "peliculas multilogias"
-    ) {
-        return None;
-    }
 
     if es_carpeta_temporada(nombre_padre) {
         if let Some(abuelo) = padre.parent() {
@@ -60,7 +84,7 @@ fn detectar_grupo_serie(ruta_archivo: &str) -> Option<(String, String)> {
         }
     }
 
-    if padre.parent().and_then(|p| p.parent()).is_none() && nombre_padre.len() <= 2 {
+    if padre.parent().and_then(|p| p.parent()).is_none() && nombre_padre.chars().count() <= 2 {
         return None;
     }
 
@@ -79,14 +103,24 @@ pub enum ElementoTabla<'a> {
     },
 }
 
-pub fn agrupar_videos<'a>(videos: &'a [VideoInfo]) -> Vec<ElementoTabla<'a>> {
+pub fn agrupar_videos<'a>(videos: &'a [VideoInfo], es_peliculas: bool) -> Vec<ElementoTabla<'a>> {
     let mut grupos: BTreeMap<String, (String, Vec<&'a VideoInfo>)> = BTreeMap::new();
     let mut sueltos: Vec<&'a VideoInfo> = Vec::new();
 
     for v in videos {
-        if let Some((nombre_serie, ruta_carpeta)) = detectar_grupo_serie(&v.ruta) {
+        if es_peliculas {
+            if let Some((nombre_saga, ruta_saga)) = detectar_saga_en_multilogias(&v.ruta) {
+                grupos
+                    .entry(ruta_saga)
+                    .or_insert_with(|| (nombre_saga, Vec::new()))
+                    .1
+                    .push(v);
+            } else {
+                sueltos.push(v);
+            }
+        } else if let Some((nombre_serie, ruta_carpeta)) = detectar_grupo_serie(&v.ruta) {
             grupos
-                .entry(ruta_carpeta.clone())
+                .entry(ruta_carpeta)
                 .or_insert_with(|| (nombre_serie, Vec::new()))
                 .1
                 .push(v);

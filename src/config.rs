@@ -14,6 +14,8 @@ pub struct ConfiguracionApp {
     pub carpetas_excluidas: HashSet<PathBuf>,
     #[serde(default)]
     pub etiquetas_personalizadas: HashMap<String, String>,
+    #[serde(default)]
+    pub discos_peliculas: HashSet<String>,
 }
 
 impl ConfiguracionApp {

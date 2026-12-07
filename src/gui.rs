@@ -65,19 +65,22 @@ impl VideoScannerApp {
             let clave_unica = format!("{}_{}", id_disco, sanitizar_id(&etiqueta_vol));
             let es_c = letra.eq_ignore_ascii_case("c");
 
-            let (marcada, excluidas, etiqueta_user) = if let Some(cfg) = config {
+            let (marcada, excluidas, etiqueta_user, es_pelis) = if let Some(cfg) = config {
                 let et = cfg
                     .etiquetas_personalizadas
                     .get(&clave_unica)
                     .cloned()
                     .unwrap_or_default();
+                let pelis = cfg.discos_peliculas.contains(&clave_unica);
                 (
                     cfg.discos_activos.contains(&clave_unica),
                     cfg.carpetas_excluidas.clone(),
                     et,
+                    pelis,
                 )
             } else {
-                (!es_c, HashSet::new(), String::new())
+                let auto_pelis = etiqueta_vol.to_lowercase().contains("peli");
+                (!es_c, HashSet::new(), String::new(), auto_pelis)
             };
 
             nodos.push(NodoDirectorio::nuevo_disco(
@@ -86,6 +89,7 @@ impl VideoScannerApp {
                 titulo,
                 etiqueta_vol,
                 etiqueta_user,
+                es_pelis,
                 punto,
                 marcada,
                 excluidas,
@@ -99,9 +103,11 @@ impl VideoScannerApp {
         let mut discos_activos = HashSet::new();
         let mut carpetas_excluidas = HashSet::new();
         let mut etiquetas_personalizadas = HashMap::new();
+        let mut discos_peliculas = HashSet::new();
 
         if let Some(cfg_anterior) = ConfiguracionApp::cargar() {
             etiquetas_personalizadas = cfg_anterior.etiquetas_personalizadas;
+            discos_peliculas = cfg_anterior.discos_peliculas;
         }
 
         for nodo in &self.nodos_discos {
@@ -110,6 +116,12 @@ impl VideoScannerApp {
                     .insert(nodo.clave_unica.clone(), nodo.etiqueta_usuario.trim().to_string());
             } else {
                 etiquetas_personalizadas.remove(&nodo.clave_unica);
+            }
+
+            if nodo.es_peliculas {
+                discos_peliculas.insert(nodo.clave_unica.clone());
+            } else {
+                discos_peliculas.remove(&nodo.clave_unica);
             }
 
             if nodo.estado != EstadoCheck::Desmarcado {
@@ -123,6 +135,7 @@ impl VideoScannerApp {
             discos_activos,
             carpetas_excluidas,
             etiquetas_personalizadas,
+            discos_peliculas,
         };
         cfg.guardar();
     }
@@ -156,6 +169,7 @@ impl VideoScannerApp {
                 etiqueta: etiqueta_final,
                 ruta: nodo.ruta.clone(),
                 carpetas_excluidas: excluidas,
+                es_peliculas: nodo.es_peliculas,
             });
         }
         objetivos
@@ -207,7 +221,7 @@ impl eframe::App for VideoScannerApp {
             ui.separator();
             ui.label(
                 egui::RichText::new(
-                    "Despliega los discos (▶) para elegir carpetas o ponles una etiqueta personalizada:",
+                    "Despliega los discos (▶) para elegir carpetas, ponles etiqueta o elige si son Series o Películas:",
                 )
                 .strong(),
             );

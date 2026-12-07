@@ -17,6 +17,7 @@ pub struct NodoDirectorio {
     pub titulo_disco: String,
     pub etiqueta_volumen: String,
     pub etiqueta_usuario: String,
+    pub es_peliculas: bool,
     pub nombre_mostrar: String,
     pub ruta: PathBuf,
     pub estado: EstadoCheck,
@@ -33,6 +34,7 @@ impl NodoDirectorio {
         titulo_disco: String,
         etiqueta_volumen: String,
         etiqueta_usuario: String,
+        es_peliculas: bool,
         ruta: PathBuf,
         marcada: bool,
         excluidas_guardadas: HashSet<PathBuf>,
@@ -62,6 +64,7 @@ impl NodoDirectorio {
             titulo_disco,
             etiqueta_volumen,
             etiqueta_usuario,
+            es_peliculas,
             nombre_mostrar,
             ruta,
             estado: estado_inicial,
@@ -124,6 +127,7 @@ impl NodoDirectorio {
                     titulo_disco: self.titulo_disco.clone(),
                     etiqueta_volumen: self.etiqueta_volumen.clone(),
                     etiqueta_usuario: String::new(),
+                    es_peliculas: self.es_peliculas,
                     nombre_mostrar: nombre,
                     ruta: path,
                     estado: estado_hijo,
@@ -247,15 +251,35 @@ impl NodoDirectorio {
                 }
             }
 
-            // Campo para etiqueta personalizada en los discos
             if es_raiz {
-                ui.add_space(8.0);
+                ui.add_space(6.0);
                 ui.add_enabled_ui(habilitado, |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.etiqueta_usuario)
-                            .hint_text("🏷 Etiqueta personalizada (ej. Disco Externo 2)...")
-                            .desired_width(230.0),
+                            .hint_text("🏷 Etiqueta...")
+                            .desired_width(175.0),
                     );
+
+                    let (texto_modo, color_fondo) = if self.es_peliculas {
+                        ("🎬 Películas (sin agrupar)", egui::Color32::from_rgb(219, 234, 254))
+                    } else {
+                        ("📺 Series (agrupar)", egui::Color32::from_rgb(241, 245, 249))
+                    };
+
+                    let btn_modo = egui::Button::new(
+                        egui::RichText::new(texto_modo)
+                            .size(12.0)
+                            .color(egui::Color32::from_rgb(15, 23, 42)),
+                    )
+                    .fill(color_fondo);
+
+                    if ui
+                        .add(btn_modo)
+                        .on_hover_text("Alterna entre modo Series (agrupa capítulos) y modo Películas (lista cada archivo suelto, agrupando solo Multilogías)")
+                        .clicked()
+                    {
+                        self.es_peliculas = !self.es_peliculas;
+                    }
                 });
             }
         });
