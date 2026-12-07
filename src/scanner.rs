@@ -1,5 +1,5 @@
 use crate::cache::{CacheVideos, EntradaCache};
-crate::html_gen::{generar_html_disco, generar_indice};
+use crate::html_gen::{generar_html_disco, generar_indice};
 use crate::models::{
     EstadisticasGraficos, EstadoCompartido, ObjetivoEscaneo, ResumenDisco, VideoInfo,
 };
