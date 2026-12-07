@@ -16,7 +16,11 @@ pub fn etiqueta_calidad(ancho: u64, alto: u64) -> &'static str {
 
 fn es_carpeta_temporada(nombre: &str) -> bool {
     let lower = nombre.trim().to_lowercase();
-    if lower.starts_with("temporada")
+    if lower == "extra"
+        || lower == "extras"
+        || lower.starts_with("extras ")
+        || lower.starts_with("extra ")
+        || lower.starts_with("temporada")
         || lower.starts_with("season")
         || lower.starts_with("temp ")
         || lower.starts_with("temp.")
