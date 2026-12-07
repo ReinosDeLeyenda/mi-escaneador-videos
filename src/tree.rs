@@ -12,9 +12,11 @@ pub enum EstadoCheck {
 }
 
 pub struct NodoDirectorio {
+    pub clave_unica: String,
     pub id_disco: String,
     pub titulo_disco: String,
-    pub etiqueta_disco: String,
+    pub etiqueta_volumen: String,
+    pub etiqueta_usuario: String,
     pub nombre_mostrar: String,
     pub ruta: PathBuf,
     pub estado: EstadoCheck,
@@ -26,17 +28,19 @@ pub struct NodoDirectorio {
 
 impl NodoDirectorio {
     pub fn nuevo_disco(
+        clave_unica: String,
         id_disco: String,
         titulo_disco: String,
-        etiqueta_disco: String,
+        etiqueta_volumen: String,
+        etiqueta_usuario: String,
         ruta: PathBuf,
         marcada: bool,
         excluidas_guardadas: HashSet<PathBuf>,
     ) -> Self {
-        let nombre_mostrar = if etiqueta_disco.is_empty() {
+        let nombre_mostrar = if etiqueta_volumen.is_empty() {
             titulo_disco.clone()
         } else {
-            format!("{} ({})", etiqueta_disco, titulo_disco)
+            format!("{} ({})", etiqueta_volumen, titulo_disco)
         };
 
         let tiene_exclusiones_internas = marcada
@@ -53,9 +57,11 @@ impl NodoDirectorio {
         };
 
         Self {
+            clave_unica,
             id_disco,
             titulo_disco,
-            etiqueta_disco,
+            etiqueta_volumen,
+            etiqueta_usuario,
             nombre_mostrar,
             ruta,
             estado: estado_inicial,
@@ -63,6 +69,15 @@ impl NodoDirectorio {
             hijos_cargados: false,
             hijos: Vec::new(),
             excluidas_guardadas,
+        }
+    }
+
+    pub fn etiqueta_efectiva(&self) -> String {
+        let limpia = self.etiqueta_usuario.trim();
+        if !limpia.is_empty() {
+            limpia.to_string()
+        } else {
+            self.etiqueta_volumen.clone()
         }
     }
 
@@ -104,9 +119,11 @@ impl NodoDirectorio {
                 };
 
                 self.hijos.push(NodoDirectorio {
+                    clave_unica: self.clave_unica.clone(),
                     id_disco: self.id_disco.clone(),
                     titulo_disco: self.titulo_disco.clone(),
-                    etiqueta_disco: self.etiqueta_disco.clone(),
+                    etiqueta_volumen: self.etiqueta_volumen.clone(),
+                    etiqueta_usuario: String::new(),
                     nombre_mostrar: nombre,
                     ruta: path,
                     estado: estado_hijo,
@@ -228,6 +245,18 @@ impl NodoDirectorio {
                 if !self.hijos.is_empty() {
                     self.expandido = !self.expandido;
                 }
+            }
+
+            // Campo para etiqueta personalizada en los discos
+            if es_raiz {
+                ui.add_space(8.0);
+                ui.add_enabled_ui(habilitado, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.etiqueta_usuario)
+                            .hint_text("🏷 Etiqueta personalizada (ej. Disco Externo 2)...")
+                            .desired_width(230.0),
+                    );
+                });
             }
         });
 

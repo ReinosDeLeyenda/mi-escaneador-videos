@@ -1,7 +1,8 @@
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct EstadisticasGraficos {
     pub uhd: usize,
     pub fhd: usize,
@@ -39,16 +40,23 @@ pub struct VideoInfo {
     pub es_nuevo: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ResumenDisco {
+    pub id_disco: String,
     pub letra_limpia: String,
     pub etiqueta: String,
     pub archivo_html: String,
     pub total_videos: usize,
     pub tamano_total_mb: f64,
     pub stats: EstadisticasGraficos,
+    #[serde(skip)]
     pub novedades: Vec<VideoInfo>,
+    #[serde(skip)]
     pub es_primer_escaneo: bool,
+    #[serde(default)]
+    pub conectado: bool,
+    #[serde(default)]
+    pub fecha_escaneo: String,
 }
 
 #[derive(Clone)]

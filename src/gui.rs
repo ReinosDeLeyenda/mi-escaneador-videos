@@ -3,7 +3,7 @@ use crate::models::{EstadoCompartido, ObjetivoEscaneo, ProgresoObjetivo};
 use crate::scanner::ejecutar_escaneo;
 use crate::tree::{EstadoCheck, NodoDirectorio};
 use eframe::egui;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,6 +13,15 @@ pub struct VideoScannerApp {
     nodos_discos: Vec<NodoDirectorio>,
     minimo_videos: usize,
     estado: Arc<Mutex<EstadoCompartido>>,
+}
+
+fn sanitizar_id(texto: &str) -> String {
+    texto
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_lowercase()
 }
 
 impl VideoScannerApp {
@@ -52,22 +61,31 @@ impl VideoScannerApp {
             } else {
                 format!("{}:", letra)
             };
-            let etiqueta = disk.name().to_string_lossy().to_string();
+            let etiqueta_vol = disk.name().to_string_lossy().to_string();
+            let clave_unica = format!("{}_{}", id_disco, sanitizar_id(&etiqueta_vol));
             let es_c = letra.eq_ignore_ascii_case("c");
 
-            let (marcada, excluidas) = if let Some(cfg) = config {
+            let (marcada, excluidas, etiqueta_user) = if let Some(cfg) = config {
+                let et = cfg
+                    .etiquetas_personalizadas
+                    .get(&clave_unica)
+                    .cloned()
+                    .unwrap_or_default();
                 (
-                    cfg.discos_activos.contains(&id_disco),
+                    cfg.discos_activos.contains(&clave_unica),
                     cfg.carpetas_excluidas.clone(),
+                    et,
                 )
             } else {
-                (!es_c, HashSet::new())
+                (!es_c, HashSet::new(), String::new())
             };
 
             nodos.push(NodoDirectorio::nuevo_disco(
+                clave_unica,
                 id_disco,
                 titulo,
-                etiqueta,
+                etiqueta_vol,
+                etiqueta_user,
                 punto,
                 marcada,
                 excluidas,
@@ -80,10 +98,22 @@ impl VideoScannerApp {
     fn guardar_seleccion_actual(&self) {
         let mut discos_activos = HashSet::new();
         let mut carpetas_excluidas = HashSet::new();
+        let mut etiquetas_personalizadas = HashMap::new();
+
+        if let Some(cfg_anterior) = ConfiguracionApp::cargar() {
+            etiquetas_personalizadas = cfg_anterior.etiquetas_personalizadas;
+        }
 
         for nodo in &self.nodos_discos {
+            if !nodo.etiqueta_usuario.trim().is_empty() {
+                etiquetas_personalizadas
+                    .insert(nodo.clave_unica.clone(), nodo.etiqueta_usuario.trim().to_string());
+            } else {
+                etiquetas_personalizadas.remove(&nodo.clave_unica);
+            }
+
             if nodo.estado != EstadoCheck::Desmarcado {
-                discos_activos.insert(nodo.id_disco.clone());
+                discos_activos.insert(nodo.clave_unica.clone());
                 nodo.recopilar_excluidas(&mut carpetas_excluidas);
             }
         }
@@ -92,6 +122,7 @@ impl VideoScannerApp {
             minimo_videos: self.minimo_videos,
             discos_activos,
             carpetas_excluidas,
+            etiquetas_personalizadas,
         };
         cfg.guardar();
     }
@@ -105,10 +136,24 @@ impl VideoScannerApp {
             let mut excluidas = HashSet::new();
             nodo.recopilar_excluidas(&mut excluidas);
 
+            let etiqueta_final = nodo.etiqueta_efectiva();
+            let sufijo = sanitizar_id(&etiqueta_final);
+            let id_limpio = if sufijo.is_empty() {
+                nodo.id_disco.clone()
+            } else {
+                format!("{}_{}", nodo.id_disco, sufijo)
+            };
+
+            let titulo_con_etiqueta = if etiqueta_final.is_empty() {
+                nodo.titulo_disco.clone()
+            } else {
+                format!("{} ({})", etiqueta_final, nodo.titulo_disco)
+            };
+
             objetivos.push(ObjetivoEscaneo {
-                id_limpio: nodo.id_disco.clone(),
-                titulo: nodo.nombre_mostrar.clone(),
-                etiqueta: nodo.etiqueta_disco.clone(),
+                id_limpio,
+                titulo: titulo_con_etiqueta,
+                etiqueta: etiqueta_final,
                 ruta: nodo.ruta.clone(),
                 carpetas_excluidas: excluidas,
             });
@@ -161,8 +206,10 @@ impl eframe::App for VideoScannerApp {
             ui.add_space(8.0);
             ui.separator();
             ui.label(
-                egui::RichText::new("Despliega los discos (▶) para marcar o desmarcar carpetas:")
-                    .strong(),
+                egui::RichText::new(
+                    "Despliega los discos (▶) para elegir carpetas o ponles una etiqueta personalizada:",
+                )
+                .strong(),
             );
             ui.add_space(4.0);
 
