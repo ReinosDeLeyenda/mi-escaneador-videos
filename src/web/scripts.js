@@ -19,29 +19,82 @@ function toggleTodasSeries(abrir) {
     });
 }
 
+function cumpleFiltros(texto, calidadStr, audioStr, qTexto, qCalidad, qAudio) {
+    if (qTexto.length > 0 && !texto.includes(qTexto)) {
+        return false;
+    }
+    if (qCalidad !== "" && !calidadStr.includes(qCalidad)) {
+        return false;
+    }
+    if (qAudio !== "") {
+        const idiomas = audioStr.split(" / ").map(s => s.trim().toLowerCase());
+        if (!idiomas.includes(qAudio)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function filtrar() {
-    const filtro = document.getElementById("buscador").value.toLowerCase();
+    const qTexto = document.getElementById("buscador").value.trim().toLowerCase();
+    const qCalidad = document.getElementById("filtroCalidad").value.toLowerCase();
+    const qAudio = document.getElementById("filtroAudio").value.toLowerCase();
+    const hayFiltroActivo = qTexto.length > 0 || qCalidad !== "" || qAudio !== "";
+
     const filasPrincipales = document.querySelectorAll("#tabla > tbody > tr.fila-principal");
+
     filasPrincipales.forEach(fila => {
         const grupo = fila.getAttribute("data-grupo");
         const filaDet = document.getElementById("det_" + grupo);
-        const textoPrincipal = fila.innerText.toLowerCase();
-        const textoDet = filaDet ? filaDet.innerText.toLowerCase() : "";
-        const coincide = textoPrincipal.includes(filtro) || textoDet.includes(filtro);
 
-        fila.style.display = coincide ? "" : "none";
+        const textoPrincipal = fila.innerText.toLowerCase();
+        const calPrincipal = (fila.getAttribute("data-calidad") || "").toLowerCase();
+        const audPrincipal = (fila.getAttribute("data-audio") || "").toLowerCase();
+
+        const coincidePrincipal = cumpleFiltros(
+            textoPrincipal,
+            calPrincipal,
+            audPrincipal,
+            qTexto,
+            qCalidad,
+            qAudio
+        );
+
+        let algunEpCoincide = false;
         if (filaDet) {
-            if (!coincide) {
+            const subfilas = filaDet.querySelectorAll("tbody > tr");
+            subfilas.forEach(sf => {
+                const sfTexto = sf.innerText.toLowerCase();
+                const sfCal = (sf.getAttribute("data-calidad") || "").toLowerCase();
+                const sfAud = (sf.getAttribute("data-audio") || "").toLowerCase();
+                const ok = cumpleFiltros(sfTexto, sfCal, sfAud, qTexto, qCalidad, qAudio);
+                sf.style.display = ok ? "" : "none";
+                if (ok) algunEpCoincide = true;
+            });
+        }
+
+        const mostrarSerie = filaDet ? (coincidePrincipal && algunEpCoincide) || (!coincidePrincipal && algunEpCoincide) : coincidePrincipal;
+
+        fila.style.display = mostrarSerie ? "" : "none";
+
+        if (filaDet) {
+            const btn = document.getElementById("btn_" + grupo);
+            if (!mostrarSerie) {
                 filaDet.style.display = "none";
-                const btn = document.getElementById("btn_" + grupo);
                 if (btn) btn.innerText = "+";
-            } else if (filtro.length > 0 && !textoPrincipal.includes(filtro)) {
+            } else if (hayFiltroActivo && !coincidePrincipal && algunEpCoincide) {
                 filaDet.style.display = "table-row";
-                const btn = document.getElementById("btn_" + grupo);
                 if (btn) btn.innerText = "-";
             }
         }
     });
+}
+
+function limpiarFiltrosDisco() {
+    document.getElementById("buscador").value = "";
+    document.getElementById("filtroCalidad").value = "";
+    document.getElementById("filtroAudio").value = "";
+    filtrar();
 }
 
 let ordenAscendente = true;

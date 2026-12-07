@@ -17,12 +17,33 @@ pub fn formatear_tamano(mb: f64) -> String {
     }
 }
 
+fn construir_opciones_idioma(idiomas: &BTreeSet<String>) -> String {
+    let mut out = String::from("<option value=\"\">🔊 Todos los idiomas</option>");
+    for lang in idiomas {
+        if lang != "-" && !lang.is_empty() {
+            out.push_str(&format!(
+                "<option value=\"{}\">{}</option>",
+                encode_text(lang),
+                encode_text(lang)
+            ));
+        }
+    }
+    out
+}
+
 pub fn generar_html_disco(
     resumen: &ResumenDisco,
     videos: &[VideoInfo],
     archivo_indice: &str,
 ) -> io::Result<()> {
     let elementos = agrupar_videos(videos);
+    let mut idiomas_disco: BTreeSet<String> = BTreeSet::new();
+    for v in videos {
+        for a in v.audios.split(" / ") {
+            idiomas_disco.insert(a.trim().to_string());
+        }
+    }
+
     let titulo_etiqueta = if resumen.etiqueta.is_empty() {
         String::new()
     } else {
@@ -57,14 +78,14 @@ pub fn generar_html_disco(
         resumen.es_primer_escaneo,
     ));
 
-    html.push_str(
-        "<div class=\"controles-tabla\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por serie, capítulo, audio (ESP/ENG/JAP), calidad...\"><button class=\"btn-sec\" onclick=\"toggleTodasSeries(true)\">+ Expandir todas las series</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(false)\">- Contraer todas</button></div>",
-    );
+    html.push_str(&format!(
+        "<div class=\"controles-tabla barra-filtros\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por título, serie o ruta...\"><select id=\"filtroCalidad\" class=\"select-filtro\" onchange=\"filtrar()\"><option value=\"\">🎬 Todas las calidades</option><option value=\"UHD (4K)\">UHD (4K)</option><option value=\"FHD (1080p)\">FHD (1080p)</option><option value=\"HD (720p)\">HD (720p)</option><option value=\"SD / Otras\">SD / Otras</option></select><select id=\"filtroAudio\" class=\"select-filtro\" onchange=\"filtrar()\">{}</select><button class=\"btn-sec\" onclick=\"limpiarFiltrosDisco()\">✖ Limpiar</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(true)\">+ Expandir series</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(false)\">- Contraer</button></div>",
+        construir_opciones_idioma(&idiomas_disco)
+    ));
 
     html.push_str(
         "<table id=\"tabla\"><thead><tr><th onclick=\"ordenarTabla(0, 'texto')\">Serie / Título</th><th onclick=\"ordenarTabla(1, 'texto')\">Formato</th><th onclick=\"ordenarTabla(2, 'numero')\">Calidad / Resolución</th><th onclick=\"ordenarTabla(3, 'texto')\">Audio</th><th onclick=\"ordenarTabla(4, 'numero')\">Tamaño Total</th><th onclick=\"ordenarTabla(5, 'texto')\">Ruta</th></tr></thead><tbody>",
     );
-
     for (idx_grupo, elem) in elementos.iter().enumerate() {
         match elem {
             ElementoTabla::VideoSuelto(v) => {
@@ -73,16 +94,19 @@ pub fn generar_html_disco(
                 } else {
                     ""
                 };
+                let cal = etiqueta_calidad(v.ancho, v.alto);
 
                 html.push_str(&format!(
-                    "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\" data-calidad=\"{}\" data-audio=\"{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
                     idx_grupo,
+                    encode_text(cal),
+                    encode_text(&v.audios),
                     encode_text(&v.nombre),
                     badge_nuevo,
                     encode_text(&v.extension.to_uppercase()),
                     v.pixeles_totales,
                     encode_text(&v.resolucion),
-                    etiqueta_calidad(v.ancho, v.alto),
+                    cal,
                     encode_text(&v.audios),
                     v.tamano_mb,
                     formatear_tamano(v.tamano_mb),
@@ -117,9 +141,9 @@ pub fn generar_html_disco(
                     }
                 }
 
-                let calidades_texto: Vec<&str> = calidades_set.into_iter().collect();
-                let formatos_texto: Vec<String> = formatos_set.into_iter().collect();
-                let audios_texto: Vec<String> = audios_set.into_iter().collect();
+                let calidades_texto = calidades_set.into_iter().collect::<Vec<_>>().join(" / ");
+                let formatos_texto = formatos_set.into_iter().collect::<Vec<_>>().join(" / ");
+                let audios_texto = audios_set.into_iter().collect::<Vec<_>>().join(" / ");
                 let badge_nuevo = if tiene_nuevos {
                     "<span class=\"badge-nuevo\">NUEVOS</span>"
                 } else {
@@ -127,17 +151,19 @@ pub fn generar_html_disco(
                 };
 
                 html.push_str(&format!(
-                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} eps.</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} eps.</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
                     id_det,
+                    encode_text(&calidades_texto),
+                    encode_text(&audios_texto),
                     id_det,
                     id_det,
                     encode_text(nombre_serie),
                     episodios.len(),
                     badge_nuevo,
-                    encode_text(&formatos_texto.join(" / ")),
+                    encode_text(&formatos_texto),
                     max_pixeles,
-                    encode_text(&calidades_texto.join(" / ")),
-                    encode_text(&audios_texto.join(" / ")),
+                    encode_text(&calidades_texto),
+                    encode_text(&audios_texto),
                     total_mb_serie,
                     formatear_tamano(total_mb_serie),
                     encode_text(ruta_carpeta)
@@ -154,13 +180,16 @@ pub fn generar_html_disco(
                     } else {
                         ""
                     };
+                    let ep_cal = etiqueta_calidad(ep.ancho, ep.alto);
                     html.push_str(&format!(
-                        "<tr><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{}</td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
+                        "<tr data-calidad=\"{}\" data-audio=\"{}\"><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{}</td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
+                        encode_text(ep_cal),
+                        encode_text(&ep.audios),
                         encode_text(&ep.nombre),
                         ep_nuevo,
                         encode_text(&ep.extension.to_uppercase()),
                         encode_text(&ep.resolucion),
-                        etiqueta_calidad(ep.ancho, ep.alto),
+                        ep_cal,
                         encode_text(&ep.audios),
                         ep.tamano_mb,
                         encode_text(&ep.ruta)
@@ -183,6 +212,7 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
 
     let mut stats_globales = EstadisticasGraficos::default();
     let mut novedades_globales: Vec<(&str, &VideoInfo)> = Vec::new();
+    let mut idiomas_globales: BTreeSet<String> = BTreeSet::new();
     let mut catalogo_js = Vec::new();
 
     for r in resumenes {
@@ -191,6 +221,9 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
             novedades_globales.push((r.letra_limpia.as_str(), nov));
         }
         for item in &r.items_busqueda {
+            for a in item.audios.split(" / ") {
+                idiomas_globales.insert(a.trim().to_string());
+            }
             catalogo_js.push(serde_json::json!({
                 "disco": r.letra_limpia,
                 "archivo": r.archivo_html,
@@ -224,9 +257,22 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
         formatear_tamano(total_global_mb)
     ));
 
-    html.push_str(
+    html.push_str(&format!(
         r##"<div class="buscador-global-box">
-            <input type="text" id="buscadorGlobal" onkeyup="buscarGlobal()" placeholder="🔍 Buscar en TODOS los discos: serie, película, pista de audio (ESP, ENG, JAP, EUS), calidad, ruta...">
+            <div class="barra-filtros">
+                <input type="text" id="buscadorGlobal" onkeyup="buscarGlobal()" placeholder="🔍 Buscar serie, película, formato o ruta...">
+                <select id="filtroGlobalCalidad" class="select-filtro" onchange="buscarGlobal()">
+                    <option value="">🎬 Todas las calidades</option>
+                    <option value="UHD (4K)">UHD (4K)</option>
+                    <option value="FHD (1080p)">FHD (1080p)</option>
+                    <option value="HD (720p)">HD (720p)</option>
+                    <option value="SD / Otras">SD / Otras</option>
+                </select>
+                <select id="filtroGlobalAudio" class="select-filtro" onchange="buscarGlobal()">
+                    {}
+                </select>
+                <button class="btn-sec" onclick="limpiarFiltrosGlobal()">✖ Limpiar</button>
+            </div>
             <div id="infoBusquedaGlobal" style="margin-top:0.5rem; font-size:0.88rem; color:#475569;"></div>
             <div id="contenedorResultados" class="resultados-globales" style="display:none;">
                 <table>
@@ -245,7 +291,8 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                 </table>
             </div>
         </div>"##,
-    );
+        construir_opciones_idioma(&idiomas_globales)
+    ));
 
     html.push_str(&bloque_quesitos_html(&stats_globales));
     html.push_str(&bloque_novedades_html(
@@ -295,13 +342,22 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                 return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
             }
 
+            function limpiarFiltrosGlobal() {
+                document.getElementById("buscadorGlobal").value = "";
+                document.getElementById("filtroGlobalCalidad").value = "";
+                document.getElementById("filtroGlobalAudio").value = "";
+                buscarGlobal();
+            }
+
             function buscarGlobal() {
                 const q = document.getElementById("buscadorGlobal").value.trim().toLowerCase();
+                const qCal = document.getElementById("filtroGlobalCalidad").value.toLowerCase();
+                const qAud = document.getElementById("filtroGlobalAudio").value.toLowerCase();
                 const cont = document.getElementById("contenedorResultados");
                 const cuerpo = document.getElementById("cuerpoResultados");
                 const info = document.getElementById("infoBusquedaGlobal");
 
-                if (q.length < 2) {
+                if (q.length < 2 && qCal === "" && qAud === "") {
                     cont.style.display = "none";
                     info.innerText = "";
                     return;
@@ -311,22 +367,30 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                 const coincidencias = [];
                 for (let i = 0; i < datos.length; i++) {
                     const item = datos[i];
-                    const texto = (item.titulo + " " + item.disco + " " + item.calidad + " " + (item.audios || "") + " " + item.formato + " " + item.ruta).toLowerCase();
-                    if (texto.includes(q)) {
-                        coincidencias.push(item);
-                        if (coincidencias.length >= 150) break;
+                    if (qCal !== "" && !(item.calidad || "").toLowerCase().includes(qCal)) {
+                        continue;
                     }
+                    if (qAud !== "") {
+                        const idiomas = (item.audios || "").split(" / ").map(s => s.trim().toLowerCase());
+                        if (!idiomas.includes(qAud)) continue;
+                    }
+                    if (q.length >= 2) {
+                        const texto = (item.titulo + " " + item.disco + " " + item.formato + " " + item.ruta).toLowerCase();
+                        if (!texto.includes(q)) continue;
+                    }
+                    coincidencias.push(item);
+                    if (coincidencias.length >= 150) break;
                 }
 
                 cont.style.display = "block";
                 if (coincidencias.length === 0) {
-                    info.innerText = "No se encontraron coincidencias en ningún disco.";
+                    info.innerText = "No se encontraron coincidencias con esa combinación de filtros.";
                     cuerpo.innerHTML = "";
                     return;
                 }
 
                 info.innerText = coincidencias.length >= 150
-                    ? "Mostrando los primeros 150 resultados (afina la búsqueda para filtrar más):"
+                    ? "Mostrando los primeros 150 resultados (afina el texto o los filtros para acotar):"
                     : `Se encontraron ${coincidencias.length} coincidencias:`;
 
                 let filas = "";

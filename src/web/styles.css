@@ -456,3 +456,38 @@ table#tabla > tbody > tr.fila-principal:hover {
 .link-disco-off {
     background: #64748b;
 }
+
+.barra-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+    align-items: center;
+}
+
+.select-filtro {
+    padding: 0.62rem 0.9rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    background: white;
+    color: #1e293b;
+    cursor: pointer;
+    font-weight: 500;
+}
+
+.select-filtro:hover,
+.select-filtro:focus {
+    border-color: #2563eb;
+    outline: none;
+}
+
+.buscador-global-box .barra-filtros input {
+    flex: 1;
+    min-width: 260px;
+}
+
+.buscador-global-box .select-filtro {
+    padding: 0.75rem 1rem;
+    border-color: #94a3b8;
+    font-size: 1rem;
+}
