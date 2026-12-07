@@ -118,7 +118,7 @@ impl VideoScannerApp {
 }
 
 impl eframe::App for VideoScannerApp {
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         self.guardar_seleccion_actual();
     }
 
