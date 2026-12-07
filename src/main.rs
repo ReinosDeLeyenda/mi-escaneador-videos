@@ -1,10 +1,14 @@
+#![windows_subsystem = "windows"]
+
+use eframe::egui;
 use html_escape::encode_text;
-use indicatif::{ParallelProgressIterator, ProgressBar, ProgressStyle};
 use rayon::prelude::*;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use sysinfo::Disks;
 use walkdir::{DirEntry, WalkDir};
 
@@ -17,12 +21,39 @@ struct VideoInfo {
     tamano_mb: f64,
 }
 
+#[derive(Clone)]
 struct ResumenDisco {
     letra_limpia: String,
     etiqueta: String,
     archivo_html: String,
     total_videos: usize,
     tamano_total_mb: f64,
+}
+
+#[derive(Clone)]
+struct ObjetivoEscaneo {
+    id_limpio: String,
+    titulo: String,
+    etiqueta: String,
+    ruta: PathBuf,
+    seleccionado: bool,
+    es_carpeta_manual: bool,
+}
+
+#[derive(Clone)]
+struct ProgresoObjetivo {
+    titulo: String,
+    estado: String,
+    actual: usize,
+    total: usize,
+    terminado: bool,
+}
+
+struct EstadoCompartido {
+    en_ejecucion: bool,
+    progresos: Vec<ProgresoObjetivo>,
+    mensaje_final: Option<String>,
+    indice_generado: bool,
 }
 
 fn es_carpeta_excluida(entry: &DirEntry) -> bool {
@@ -93,7 +124,7 @@ fn generar_html_disco(
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <title>Vídeos en Disco "##,
+    <title>Vídeos en "##,
     );
 
     html.push_str(&encode_text(&resumen.letra_limpia));
@@ -120,7 +151,7 @@ fn generar_html_disco(
 <body>
     <div class="top-bar">
         <div>
-            <h1>Disco "##,
+            <h1>"##,
     );
 
     html.push_str(&encode_text(&resumen.letra_limpia));
@@ -131,7 +162,7 @@ fn generar_html_disco(
         r##"</h1>
             <div class="stats">Vídeos encontrados: <strong>{}</strong> | Espacio total: <strong>{}</strong></div>
         </div>
-        <a href="{}" class="btn-volver">← Volver al Índice de Discos</a>
+        <a href="{}" class="btn-volver">← Volver al Índice</a>
     </div>
     <input type="text" id="buscador" onkeyup="filtrar()" placeholder="Filtrar por nombre, formato, resolución o ruta...">
     <table id="tabla">
@@ -235,14 +266,13 @@ fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::Resul
         .disco-titulo {{ font-size: 1.25rem; font-weight: 700; color: #0f172a; margin-bottom: 0.3rem; }}
         .disco-etiqueta {{ font-size: 0.9rem; color: #64748b; margin-bottom: 1rem; }}
         .disco-datos {{ display: flex; justify-content: space-between; border-top: 1px solid #f1f5f9; padding-top: 0.8rem; font-size: 0.95rem; }}
-        .sin-videos {{ opacity: 0.55; pointer-events: none; }}
     </style>
 </head>
 <body>
     <h1>Inventario General de Vídeos</h1>
     <div class="resumen-global">
         <div class="resumen-item">
-            <span>Discos Analizados</span>
+            <span>Ubicaciones Analizadas</span>
             <strong>{}</strong>
         </div>
         <div class="resumen-item">
@@ -268,38 +298,24 @@ fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::Resul
             r.etiqueta.clone()
         };
 
-        if r.total_videos > 0 {
-            html.push_str(&format!(
-                "<a href=\"{}\" class=\"card\">\n",
-                encode_text(&r.archivo_html)
-            ));
-            html.push_str(&format!(
-                "<div class=\"disco-titulo\">Unidad {}</div>\n",
-                encode_text(&r.letra_limpia)
-            ));
-            html.push_str(&format!(
-                "<div class=\"disco-etiqueta\">{}</div>\n",
-                encode_text(&etiqueta_texto)
-            ));
-            html.push_str(&format!(
-                "<div class=\"disco-datos\"><span><strong>{}</strong> vídeos</span><span><strong>{}</strong></span></div>\n",
-                r.total_videos,
-                formatear_tamano(r.tamano_total_mb)
-            ));
-            html.push_str("</a>\n");
-        } else {
-            html.push_str("<div class=\"card sin-videos\">\n");
-            html.push_str(&format!(
-                "<div class=\"disco-titulo\">Unidad {}</div>\n",
-                encode_text(&r.letra_limpia)
-            ));
-            html.push_str(&format!(
-                "<div class=\"disco-etiqueta\">{}</div>\n",
-                encode_text(&etiqueta_texto)
-            ));
-            html.push_str("<div class=\"disco-datos\"><span>0 vídeos</span><span>0 MB</span></div>\n");
-            html.push_str("</div>\n");
-        }
+        html.push_str(&format!(
+            "<a href=\"{}\" class=\"card\">\n",
+            encode_text(&r.archivo_html)
+        ));
+        html.push_str(&format!(
+            "<div class=\"disco-titulo\">{}</div>\n",
+            encode_text(&r.letra_limpia)
+        ));
+        html.push_str(&format!(
+            "<div class=\"disco-etiqueta\">{}</div>\n",
+            encode_text(&etiqueta_texto)
+        ));
+        html.push_str(&format!(
+            "<div class=\"disco-datos\"><span><strong>{}</strong> vídeos</span><span><strong>{}</strong></span></div>\n",
+            r.total_videos,
+            formatear_tamano(r.tamano_total_mb)
+        ));
+        html.push_str("</a>\n");
     }
 
     html.push_str("    </div>\n</body>\n</html>");
@@ -308,40 +324,24 @@ fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::Resul
     Ok(())
 }
 
-fn main() {
-    println!("=== Escaneador de Vídeos por Discos (Windows 11) ===\n");
-
-    let disks = Disks::new_with_refreshed_list();
+fn ejecutar_escaneo(
+    objetivos: Vec<ObjetivoEscaneo>,
+    minimo_videos: usize,
+    estado: Arc<Mutex<EstadoCompartido>>,
+    ctx: egui::Context,
+) {
     let archivo_indice = "index_videos.html";
-    let mut resumenes_discos: Vec<ResumenDisco> = Vec::new();
-    let multi = indicatif::MultiProgress::new();
+    let mut resumenes: Vec<ResumenDisco> = Vec::new();
 
-    for disk in &disks {
-        let punto_montaje = disk.mount_point();
-        let letra_limpia = punto_montaje
-            .to_string_lossy()
-            .replace([':', '\\', '/'], "");
-        let letra_display = if letra_limpia.is_empty() {
-            "Raiz".to_string()
-        } else {
-            format!("{}:", letra_limpia)
-        };
-        let etiqueta = disk.name().to_string_lossy().to_string();
-        let archivo_html = format!("disco_{}.html", letra_limpia);
+    for (idx, obj) in objetivos.iter().enumerate() {
+        {
+            let mut st = estado.lock().unwrap();
+            st.progresos[idx].estado = "Buscando archivos de vídeo...".to_string();
+        }
+        ctx.request_repaint();
 
-        let spinner = multi.add(ProgressBar::new_spinner());
-        spinner.set_style(
-            ProgressStyle::default_spinner()
-                .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ ")
-                .template("{spinner:.cyan} [{prefix}] {msg}")
-                .unwrap(),
-        );
-        spinner.set_prefix(letra_display.clone());
-        spinner.enable_steady_tick(Duration::from_millis(80));
-        spinner.set_message("Buscando archivos de vídeo...");
-
-        let mut rutas_disco: Vec<PathBuf> = Vec::new();
-        let walker = WalkDir::new(punto_montaje)
+        let mut rutas_videos: Vec<PathBuf> = Vec::new();
+        let walker = WalkDir::new(&obj.ruta)
             .follow_links(false)
             .into_iter()
             .filter_entry(|e| !es_carpeta_excluida(e));
@@ -349,49 +349,45 @@ fn main() {
         for entry in walker.filter_map(|e| e.ok()) {
             let path = entry.path();
             if path.is_file() && es_video_valido(path) {
-                rutas_disco.push(path.to_path_buf());
-                if rutas_disco.len() % 25 == 0 {
-                    spinner.set_message(format!("Buscando... ({} encontrados)", rutas_disco.len()));
+                rutas_videos.push(path.to_path_buf());
+                if rutas_videos.len() % 30 == 0 {
+                    let mut st = estado.lock().unwrap();
+                    st.progresos[idx].estado =
+                        format!("Buscando... ({} encontrados)", rutas_videos.len());
+                    ctx.request_repaint();
                 }
             }
         }
 
-        if rutas_disco.is_empty() {
-            spinner.finish_with_message("0 vídeos encontrados.");
-            resumenes_discos.push(ResumenDisco {
-                letra_limpia: letra_display,
-                etiqueta,
-                archivo_html,
-                total_videos: 0,
-                tamano_total_mb: 0.0,
-            });
+        if rutas_videos.len() < minimo_videos {
+            let mut st = estado.lock().unwrap();
+            st.progresos[idx].estado = format!(
+                "Omitido ({} vídeos encontrados, mínimo: {})",
+                rutas_videos.len(),
+                minimo_videos
+            );
+            st.progresos[idx].terminado = true;
+            ctx.request_repaint();
             continue;
         }
 
-        spinner.finish_and_clear();
+        let total = rutas_videos.len();
+        {
+            let mut st = estado.lock().unwrap();
+            st.progresos[idx].total = total;
+            st.progresos[idx].estado = "Analizando resoluciones...".to_string();
+        }
+        ctx.request_repaint();
 
-        // Barra individual fija para este disco (1 sola línea para evitar saltos)
-        let barra = multi.add(ProgressBar::new(rutas_disco.len() as u64));
-        barra.set_style(
-            ProgressStyle::default_bar()
-                .template("{spinner:.green} [{prefix}] [{elapsed_precise}] [{bar:25.cyan/blue}] {pos}/{len} ({percent}%) | ETA: {eta} | {wide_msg}")
-                .unwrap()
-                .progress_chars("█▓░"),
-        );
-        barra.set_prefix(letra_display.clone());
-
-        let videos_disco: Vec<VideoInfo> = rutas_disco
+        let contador = AtomicUsize::new(0);
+        let videos_encontrados: Vec<VideoInfo> = rutas_videos
             .par_iter()
-            .progress_with(barra.clone())
             .map(|path| {
                 let nombre = path
                     .file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_string();
-
-                barra.set_message(nombre.clone());
-
                 let extension = path
                     .extension()
                     .unwrap_or_default()
@@ -405,6 +401,14 @@ fn main() {
 
                 let (resolucion, pixeles_totales) = obtener_resolucion(path);
 
+                let procesados = contador.fetch_add(1, Ordering::Relaxed) + 1;
+                if procesados % 5 == 0 || procesados == total {
+                    let mut st = estado.lock().unwrap();
+                    st.progresos[idx].actual = procesados;
+                    st.progresos[idx].estado = format!("Analizando: {}", nombre);
+                    ctx.request_repaint();
+                }
+
                 VideoInfo {
                     ruta,
                     nombre,
@@ -416,33 +420,361 @@ fn main() {
             })
             .collect();
 
-        let tamano_total_mb: f64 = videos_disco.iter().map(|v| v.tamano_mb).sum();
+        let tamano_total_mb: f64 = videos_encontrados.iter().map(|v| v.tamano_mb).sum();
+        let archivo_html = format!("reporte_{}.html", obj.id_limpio);
+
         let resumen = ResumenDisco {
-            letra_limpia: letra_display.clone(),
-            etiqueta,
+            letra_limpia: obj.titulo.clone(),
+            etiqueta: obj.etiqueta.clone(),
             archivo_html: archivo_html.clone(),
-            total_videos: videos_disco.len(),
+            total_videos: videos_encontrados.len(),
             tamano_total_mb,
         };
 
-        let estado_guardado = match generar_html_disco(&resumen, &videos_disco, archivo_indice) {
-            Ok(_) => format!("Completado -> Guardado {}", archivo_html),
+        let estado_final = match generar_html_disco(&resumen, &videos_encontrados, archivo_indice) {
+            Ok(_) => format!(
+                "Completado: {} vídeos ({}) -> {}",
+                resumen.total_videos,
+                formatear_tamano(tamano_total_mb),
+                archivo_html
+            ),
             Err(e) => format!("Error al guardar HTML: {}", e),
         };
 
-        barra.finish_with_message(estado_guardado);
-        resumenes_discos.push(resumen);
+        {
+            let mut st = estado.lock().unwrap();
+            st.progresos[idx].actual = total;
+            st.progresos[idx].estado = estado_final;
+            st.progresos[idx].terminado = true;
+        }
+        ctx.request_repaint();
+
+        resumenes.push(resumen);
     }
 
-    println!("\n==================================================");
-    match generar_indice(&resumenes_discos, archivo_indice) {
-        Ok(_) => println!(
-            "[LISTO] Índice maestro generado en: {}\nAbre ese archivo en tu navegador para explorar todos tus discos.",
-            archivo_indice
-        ),
-        Err(e) => eprintln!("[ERROR] No se pudo generar el índice maestro: {}", e),
+    let mut st = estado.lock().unwrap();
+    st.en_ejecucion = false;
+    if resumenes.is_empty() {
+        st.mensaje_final = Some(
+            "Ninguna ubicación alcanzó el mínimo de vídeos requerido. No se generó índice."
+                .to_string(),
+        );
+        st.indice_generado = false;
+    } else {
+        match generar_indice(&resumenes, archivo_indice) {
+            Ok(_) => {
+                st.mensaje_final = Some(format!(
+                    "¡Proceso finalizado! Índice maestro guardado en '{}'.",
+                    archivo_indice
+                ));
+                st.indice_generado = true;
+            }
+            Err(e) => {
+                st.mensaje_final = Some(format!("Error al generar el índice maestro: {}", e));
+                st.indice_generado = false;
+            }
+        }
+    }
+    ctx.request_repaint();
+}
+
+struct VideoScannerApp {
+    objetivos: Vec<ObjetivoEscaneo>,
+    minimo_videos: usize,
+    estado: Arc<Mutex<EstadoCompartido>>,
+}
+
+impl VideoScannerApp {
+    fn new() -> Self {
+        let mut objetivos = Vec::new();
+        let disks = Disks::new_with_refreshed_list();
+
+        for disk in &disks {
+            let punto = disk.mount_point().to_path_buf();
+            let letra = punto.to_string_lossy().replace([':', '\\', '/'], "");
+            let id_limpio = if letra.is_empty() {
+                "raiz".to_string()
+            } else {
+                format!("disco_{}", letra)
+            };
+            let titulo = if letra.is_empty() {
+                "Unidad Raíz".to_string()
+            } else {
+                format!("Unidad {}:", letra)
+            };
+            let etiqueta = disk.name().to_string_lossy().to_string();
+            let es_c = letra.eq_ignore_ascii_case("c");
+
+            objetivos.push(ObjetivoEscaneo {
+                id_limpio,
+                titulo,
+                etiqueta,
+                ruta: punto,
+                seleccionado: !es_c,
+                es_carpeta_manual: false,
+            });
+        }
+
+        Self {
+            objetivos,
+            minimo_videos: 10,
+            estado: Arc::new(Mutex::new(EstadoCompartido {
+                en_ejecucion: false,
+                progresos: Vec::new(),
+                mensaje_final: None,
+                indice_generado: false,
+            })),
+        }
     }
 
-    println!("\nPresiona ENTER para salir...");
-    let _ = io::stdin().read_line(&mut String::new());
+    fn refrescar_discos(&mut self) {
+        self.objetivos.retain(|o| o.es_carpeta_manual);
+        let disks = Disks::new_with_refreshed_list();
+        let mut nuevos_discos = Vec::new();
+
+        for disk in &disks {
+            let punto = disk.mount_point().to_path_buf();
+            let letra = punto.to_string_lossy().replace([':', '\\', '/'], "");
+            let id_limpio = if letra.is_empty() {
+                "raiz".to_string()
+            } else {
+                format!("disco_{}", letra)
+            };
+            let titulo = if letra.is_empty() {
+                "Unidad Raíz".to_string()
+            } else {
+                format!("Unidad {}:", letra)
+            };
+            let etiqueta = disk.name().to_string_lossy().to_string();
+            let es_c = letra.eq_ignore_ascii_case("c");
+
+            nuevos_discos.push(ObjetivoEscaneo {
+                id_limpio,
+                titulo,
+                etiqueta,
+                ruta: punto,
+                seleccionado: !es_c,
+                es_carpeta_manual: false,
+            });
+        }
+
+        nuevos_discos.extend(self.objetivos.clone());
+        self.objetivos = nuevos_discos;
+    }
+}
+
+impl eframe::App for VideoScannerApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let en_ejecucion = self.estado.lock().unwrap().en_ejecucion;
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.heading("Escaneador de Vídeos (AVI / MP4 / MKV / OGM)");
+            ui.add_space(6.0);
+
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!en_ejecucion, |ui| {
+                    if ui.button("➕ Añadir carpeta...").clicked() {
+                        if let Some(carpeta) = rfd::FileDialog::new().pick_folder() {
+                            let nombre_carpeta = carpeta
+                                .file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .to_string();
+                            let id_seguro: String = nombre_carpeta
+                                .chars()
+                                .map(|c| if c.is_alphanumeric() { c } else { '_' })
+                                .collect();
+                            let id_limpio = format!("carpeta_{}_{}", id_seguro, self.objetivos.len());
+
+                            self.objetivos.push(ObjetivoEscaneo {
+                                id_limpio,
+                                titulo: format!("Carpeta: {}", nombre_carpeta),
+                                etiqueta: carpeta.to_string_lossy().to_string(),
+                                ruta: carpeta,
+                                seleccionado: true,
+                                es_carpeta_manual: true,
+                            });
+                        }
+                    }
+
+                    if ui.button("🔄 Actualizar discos").clicked() {
+                        self.refrescar_discos();
+                    }
+
+                    ui.separator();
+                    ui.label("Mínimo de vídeos:");
+                    ui.add(egui::DragValue::new(&mut self.minimo_videos).range(1..=1000));
+                });
+            });
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.label(egui::RichText::new("Selecciona los discos y directorios a analizar:").strong());
+            ui.add_space(4.0);
+
+            let mut indice_a_borrar: Option<usize> = None;
+            egui::ScrollArea::vertical()
+                .id_salt("lista_objetivos")
+                .max_height(200.0)
+                .show(ui, |ui| {
+                    for (i, obj) in self.objetivos.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.add_enabled_ui(!en_ejecucion, |ui| {
+                                ui.checkbox(&mut obj.seleccionado, "");
+                            });
+                            ui.label(egui::RichText::new(&obj.titulo).strong());
+                            if !obj.etiqueta.is_empty() {
+                                ui.label(
+                                    egui::RichText::new(format!("({})", obj.etiqueta))
+                                        .color(egui::Color32::GRAY),
+                                );
+                            }
+                            if obj.es_carpeta_manual && !en_ejecucion {
+                                if ui.small_button("❌").clicked() {
+                                    indice_a_borrar = Some(i);
+                                }
+                            }
+                        });
+                    }
+                });
+
+            if let Some(i) = indice_a_borrar {
+                self.objetivos.remove(i);
+            }
+
+            ui.add_space(10.0);
+
+            let seleccionados: Vec<ObjetivoEscaneo> = self
+                .objetivos
+                .iter()
+                .filter(|o| o.seleccionado)
+                .cloned()
+                .collect();
+
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!en_ejecucion && !seleccionados.is_empty(), |ui| {
+                    let btn = egui::Button::new(
+                        egui::RichText::new("▶ Iniciar Escaneo")
+                            .size(15.0)
+                            .strong(),
+                    )
+                    .min_size(egui::vec2(160.0, 34.0));
+
+                    if ui.add(btn).clicked() {
+                        let progresos_iniciales: Vec<ProgresoObjetivo> = seleccionados
+                            .iter()
+                            .map(|o| ProgresoObjetivo {
+                                titulo: o.titulo.clone(),
+                                estado: "En cola...".to_string(),
+                                actual: 0,
+                                total: 0,
+                                terminado: false,
+                            })
+                            .collect();
+
+                        {
+                            let mut st = self.estado.lock().unwrap();
+                            st.en_ejecucion = true;
+                            st.progresos = progresos_iniciales;
+                            st.mensaje_final = None;
+                            st.indice_generado = false;
+                        }
+
+                        let estado_clon = Arc::clone(&self.estado);
+                        let ctx_clon = ctx.clone();
+                        let min_vid = self.minimo_videos;
+
+                        thread::spawn(move || {
+                            ejecutar_escaneo(seleccionados, min_vid, estado_clon, ctx_clon);
+                        });
+                    }
+                });
+
+                if !Path::new("ffprobe.exe").exists() {
+                    ui.label(
+                        egui::RichText::new("⚠ No se detecta ffprobe.exe en esta carpeta")
+                            .color(egui::Color32::from_rgb(217, 119, 6)),
+                    );
+                }
+            });
+
+            ui.add_space(10.0);
+            ui.separator();
+
+            let st = self.estado.lock().unwrap();
+            if !st.progresos.is_empty() {
+                ui.label(egui::RichText::new("Progreso por ubicación:").strong());
+                ui.add_space(4.0);
+
+                egui::ScrollArea::vertical()
+                    .id_salt("lista_progresos")
+                    .max_height(210.0)
+                    .show(ui, |ui| {
+                        for prog in &st.progresos {
+                            ui.group(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(&prog.titulo).strong());
+                                    if prog.total > 0 {
+                                        ui.label(format!("({} / {})", prog.actual, prog.total));
+                                    }
+                                });
+
+                                let fraccion = if prog.total > 0 {
+                                    prog.actual as f32 / prog.total as f32
+                                } else if prog.terminado {
+                                    1.0
+                                } else {
+                                    0.0
+                                };
+
+                                ui.add(
+                                    egui::ProgressBar::new(fraccion)
+                                        .show_percentage()
+                                        .animate(!prog.terminado && prog.total == 0),
+                                );
+                                ui.label(
+                                    egui::RichText::new(&prog.estado)
+                                        .size(12.0)
+                                        .color(egui::Color32::DARK_GRAY),
+                                );
+                            });
+                            ui.add_space(4.0);
+                        }
+                    });
+            }
+
+            if let Some(msg) = &st.mensaje_final {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(msg)
+                            .strong()
+                            .color(egui::Color32::from_rgb(22, 101, 52)),
+                    );
+                    if st.indice_generado {
+                        if ui.button("🌐 Abrir Índice HTML").clicked() {
+                            let _ = std::process::Command::new("cmd")
+                                .args(["/C", "start", "", "index_videos.html"])
+                                .spawn();
+                        }
+                    }
+                });
+            }
+        });
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let opciones = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([680.0, 580.0])
+            .with_min_inner_size([520.0, 450.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Escaneador de Vídeos",
+        opciones,
+        Box::new(|_cc| Ok(Box::new(VideoScannerApp::new()))),
+    )
 }
