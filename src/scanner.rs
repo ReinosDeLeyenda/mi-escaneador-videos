@@ -1,3 +1,120 @@
+use crate::cache::{CacheVideos, EntradaCache};
+use crate::models::{
+    EstadisticasGraficos, EstadoCompartido, ObjetivoEscaneo, ResumenDisco, VideoInfo,
+};
+use crate::web::{generar_html_disco, generar_indice};
+use eframe::egui;
+use rayon::prelude::*;
+use std::collections::HashSet;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use walkdir::{DirEntry, WalkDir};
+
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+pub fn es_carpeta_sistema(nombre: &str) -> bool {
+    let nombre_lower = nombre.to_lowercase();
+    let excluidas = [
+        "windows",
+        "program files",
+        "program files (x86)",
+        "programdata",
+        "$recycle.bin",
+        "system volume information",
+        "appdata",
+        "recovery",
+        "perflogs",
+        "msocache",
+        "node_modules",
+        ".git",
+    ];
+    excluidas.contains(&nombre_lower.as_str())
+}
+
+fn debe_entrar_en_carpeta(entry: &DirEntry, excluidas_usuario: &HashSet<PathBuf>) -> bool {
+    if !entry.file_type().is_dir() {
+        return true;
+    }
+    if excluidas_usuario.contains(entry.path()) {
+        return false;
+    }
+    if let Some(nombre) = entry.file_name().to_str() {
+        if es_carpeta_sistema(nombre) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn es_video_valido(path: &Path) -> bool {
+    if let Some(ext) = path.extension() {
+        let ext_str = ext.to_string_lossy().to_lowercase();
+        return matches!(ext_str.as_str(), "avi" | "mp4" | "mkv" | "ogm");
+    }
+    false
+}
+
+pub fn obtener_resolucion(path: &Path) -> (String, u64, u64, u64) {
+    let salida = Command::new("ffprobe.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=s=x:p=0",
+        ])
+        .arg(path)
+        .output();
+
+    match salida {
+        Ok(out) if out.status.success() => {
+            let texto = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if let Some(primera_linea) = texto.lines().next() {
+                let limpio = primera_linea.trim().trim_end_matches('x');
+                let partes: Vec<&str> = limpio.split('x').collect();
+                if partes.len() == 2 {
+                    if let (Ok(w), Ok(h)) = (partes[0].parse::<u64>(), partes[1].parse::<u64>()) {
+                        return (format!("{}x{}", w, h), w * h, w, h);
+                    }
+                }
+            }
+            ("Sin pista de vídeo".to_string(), 0, 0, 0)
+        }
+        Ok(_) => ("Error al leer vídeo".to_string(), 0, 0, 0),
+        Err(_) => ("Error / Sin ffprobe".to_string(), 0, 0, 0),
+    }
+}
+
+fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
+    let mut stats = EstadisticasGraficos::default();
+    for v in videos {
+        if v.ancho >= 3800 || v.alto >= 2100 {
+            stats.uhd += 1;
+        } else if v.ancho >= 1900 || v.alto >= 1000 {
+            stats.fhd += 1;
+        } else if v.ancho >= 1200 || v.alto >= 700 {
+            stats.hd += 1;
+        } else {
+            stats.otras_calidades += 1;
+        }
+
+        match v.extension.to_lowercase().as_str() {
+            "mkv" => stats.mkv += 1,
+            "mp4" => stats.mp4 += 1,
+            "avi" => stats.avi += 1,
+            _ => stats.otros_formatos += 1,
+        }
+    }
+    stats
+}
+
 pub fn ejecutar_escaneo(
     objetivos: Vec<ObjetivoEscaneo>,
     minimo_videos: usize,
@@ -7,7 +124,6 @@ pub fn ejecutar_escaneo(
     let archivo_indice = "index_videos.html";
     let mut historial = crate::config::cargar_historial_discos();
 
-    // Marcar todos los del historial como desconectados antes de empezar
     for item in historial.values_mut() {
         item.conectado = false;
         item.novedades.clear();
@@ -209,7 +325,6 @@ pub fn ejecutar_escaneo(
         cache.guardar();
     }
 
-    // Ordenar historial: primero los conectados, luego los desconectados (alfabéticamente)
     let mut todos_los_discos: Vec<ResumenDisco> = historial.values().cloned().collect();
     todos_los_discos.sort_by(|a, b| {
         b.conectado
@@ -245,119 +360,4 @@ pub fn ejecutar_escaneo(
         }
     }
     ctx.request_repaint();
-}
-
-pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::Result<()> {
-    let total_global_videos: usize = resumenes.iter().map(|r| r.total_videos).sum();
-    let total_global_mb: f64 = resumenes.iter().map(|r| r.tamano_total_mb).sum();
-    let es_primer_global = resumenes.iter().all(|r| r.es_primer_escaneo);
-
-    let mut stats_globales = EstadisticasGraficos::default();
-    let mut novedades_globales: Vec<(&str, &VideoInfo)> = Vec::new();
-
-    for r in resumenes {
-        stats_globales.sumar(&r.stats);
-        for nov in &r.novedades {
-            novedades_globales.push((r.letra_limpia.as_str(), nov));
-        }
-    }
-
-    let mut html = format!(
-        r##"<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <title>Índice General de Vídeos</title>
-    <style>
-        body {{ font-family: 'Segoe UI', system-ui, sans-serif; margin: 2rem; background: #f8fafc; color: #1e293b; max-width: 1150px; }}
-        h1 {{ color: #0f172a; margin-bottom: 0.6rem; }}
-        .resumen-global {{ background: #0f172a; color: white; padding: 1.2rem 1.5rem; border-radius: 8px; margin-bottom: 1.5rem; display: flex; gap: 3rem; }}
-        .resumen-item span {{ display: block; font-size: 0.85rem; color: #94a3b8; }}
-        .resumen-item strong {{ font-size: 1.5rem; }}
-        .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 1.2rem; }}
-        .card {{ background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1.4rem; box-shadow: 0 2px 5px rgba(0,0,0,0.04); text-decoration: none; color: inherit; display: block; }}
-        .card:hover {{ border-color: #0f172a; box-shadow: 0 6px 14px rgba(0,0,0,0.08); }}
-        .card-offline {{ background: #f8fafc; border: 1px dashed #94a3b8; }}
-        .disco-titulo {{ font-size: 1.2rem; font-weight: 700; color: #0f172a; margin-bottom: 0.3rem; }}
-        .disco-etiqueta {{ font-size: 0.9rem; color: #64748b; margin-bottom: 1rem; }}
-        .disco-datos {{ display: flex; justify-content: space-between; border-top: 1px solid #f1f5f9; padding-top: 0.8rem; font-size: 0.95rem; }}
-        .badge {{ padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8em; font-weight: 600; background: #e2e8f0; color: #334155; }}
-        .badge-offline {{ background: #e2e8f0; color: #475569; padding: 0.15rem 0.45rem; border-radius: 4px; font-size: 0.72em; font-weight: 700; margin-left: 0.4rem; }}
-        .ruta {{ font-size: 0.82rem; color: #64748b; word-break: break-all; }}
-{}
-    </style>
-</head>
-<body>
-    <h1>Inventario General de Vídeos</h1>
-    <div class="resumen-global">
-        <div class="resumen-item">
-            <span>Discos en Catálogo</span>
-            <strong>{}</strong>
-        </div>
-        <div class="resumen-item">
-            <span>Total de Vídeos</span>
-            <strong>{}</strong>
-        </div>
-        <div class="resumen-item">
-            <span>Espacio Total en Vídeos</span>
-            <strong>{}</strong>
-        </div>
-    </div>
-"##,
-        CSS_COMUN,
-        resumenes.len(),
-        total_global_videos,
-        formatear_tamano(total_global_mb)
-    );
-
-    html.push_str(&bloque_quesitos_html(&stats_globales));
-    html.push_str(&bloque_novedades_html(
-        &novedades_globales,
-        es_primer_global,
-    ));
-    html.push_str("    <div class=\"grid\">\n");
-
-    for r in resumenes {
-        let etiqueta_texto = if r.etiqueta.is_empty() {
-            "Sin etiqueta".to_string()
-        } else {
-            r.etiqueta.clone()
-        };
-
-        let clase_card = if r.conectado { "card" } else { "card card-offline" };
-
-        let badge_estado = if !r.conectado {
-            "<span class=\"badge-offline\">DESCONECTADO</span>".to_string()
-        } else if !r.novedades.is_empty() {
-            format!("<span class=\"badge-nuevo\">+{}</span>", r.novedades.len())
-        } else {
-            String::new()
-        };
-
-        html.push_str(&format!(
-            "<a href=\"{}\" class=\"{}\">\n",
-            encode_text(&r.archivo_html),
-            clase_card
-        ));
-        html.push_str(&format!(
-            "<div class=\"disco-titulo\">{}{}</div>\n",
-            encode_text(&r.letra_limpia),
-            badge_estado
-        ));
-        html.push_str(&format!(
-            "<div class=\"disco-etiqueta\">{}</div>\n",
-            encode_text(&etiqueta_texto)
-        ));
-        html.push_str(&format!(
-            "<div class=\"disco-datos\"><span><strong>{}</strong> vídeos</span><span><strong>{}</strong></span></div>\n",
-            r.total_videos,
-            formatear_tamano(r.tamano_total_mb)
-        ));
-        html.push_str("</a>\n");
-    }
-
-    html.push_str("    </div>\n</body>\n</html>");
-
-    fs::write(archivo_indice, html)?;
-    Ok(())
 }
