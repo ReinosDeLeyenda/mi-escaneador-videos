@@ -301,3 +301,63 @@ filtrarDesdeQuesito = function (tipo, valor) {
     }
     quesitoPrevDisco(tipo, valor);
 };
+// === FILTRO POR DÉCADAS / AÑOS ===
+function cumpleRangoAnio(texto, filtroAnio) {
+    if (!filtroAnio) return true;
+    // Busca años entre 1920 y 2029 (evitando confundir 1080p, 720p, 2160p, x264, 2040 si es parte de código)
+    const coincidencias = texto.match(/(?:^|[^0-9p])(19[2-9]\d|20[0-2]\d)(?:[^0-9p]|$)/g);
+    if (!coincidencias) return false;
+
+    for (const m of coincidencias) {
+        const num = parseInt(m.replace(/\D/g, ""), 10);
+        if (filtroAnio === "2020" && num >= 2020 && num <= 2029) return true;
+        if (filtroAnio === "2010" && num >= 2010 && num <= 2019) return true;
+        if (filtroAnio === "2000" && num >= 2000 && num <= 2009) return true;
+        if (filtroAnio === "1990" && num >= 1990 && num <= 1999) return true;
+        if (filtroAnio === "1980" && num >= 1980 && num <= 1989) return true;
+        if (filtroAnio === "clasicas" && num < 1980) return true;
+    }
+    return false;
+}
+
+const filtrarConAnioPrev = filtrar;
+filtrar = function () {
+    filtrarConAnioPrev();
+    const selAnio = document.getElementById("filtroAnio");
+    const qAnio = selAnio ? selAnio.value : "";
+    if (!qAnio) return;
+
+    document.querySelectorAll("#tabla > tbody > tr.fila-principal").forEach(fila => {
+        if (fila.style.display === "none") return;
+        const grupo = fila.getAttribute("data-grupo");
+        const filaDet = document.getElementById("det_" + grupo);
+
+        if (filaDet) {
+            let algunEp = false;
+            filaDet.querySelectorAll("tbody > tr").forEach(sf => {
+                if (sf.style.display === "none") return;
+                if (cumpleRangoAnio(sf.innerText, qAnio)) {
+                    algunEp = true;
+                } else {
+                    sf.style.display = "none";
+                }
+            });
+            if (!algunEp && cumpleRangoAnio(fila.children[0].innerText + " " + fila.children[5].innerText, qAnio)) {
+                algunEp = true;
+                filaDet.querySelectorAll("tbody > tr").forEach(sf => sf.style.display = "");
+            }
+            fila.style.display = algunEp ? "" : "none";
+            if (!algunEp) filaDet.style.display = "none";
+        } else {
+            const textoFila = fila.children[0].innerText + " " + fila.children[5].innerText;
+            if (!cumpleRangoAnio(textoFila, qAnio)) fila.style.display = "none";
+        }
+    });
+};
+
+const limpiarConAnioPrev = limpiarFiltrosDisco;
+limpiarFiltrosDisco = function () {
+    const selAnio = document.getElementById("filtroAnio");
+    if (selAnio) selAnio.value = "";
+    limpiarConAnioPrev();
+};

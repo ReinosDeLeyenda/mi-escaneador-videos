@@ -99,6 +99,15 @@ pub fn generar_indice(
                     <option value="Mono">Mono</option>
                     <option value="Otros">Otros</option>
                 </select>
+                <select id="filtroGlobalAnio" class="select-filtro" onchange="buscarGlobal()">
+                    <option value="">📅 Todos los años</option>
+                    <option value="2020">2020 - Actualidad</option>
+                    <option value="2010">2010 - 2019</option>
+                    <option value="2000">2000 - 2009</option>
+                    <option value="1990">1990 - 1999</option>
+                    <option value="1980">1980 - 1989</option>
+                    <option value="clasicas">Clásicas (&lt; 1980)</option>
+                </select>
                 <button class="btn-sec" onclick="limpiarFiltrosGlobal()">✖ Limpiar</button>
                 <button class="btn-sec" id="btnCopiarGlobal" onclick="copiarResultadosGlobales()" style="display:none;">📋 Copiar resultados</button>
             </div>

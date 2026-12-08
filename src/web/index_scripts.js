@@ -264,3 +264,62 @@ filtrarDesdeQuesito = function (tipo, valor) {
     }
     quesitoPrevGlobal(tipo, valor);
 };
+// === FILTRO GLOBAL POR DÉCADAS / AÑOS ===
+function cumpleRangoAnioGlobal(texto, filtroAnio) {
+    if (!filtroAnio) return true;
+    const coincidencias = texto.match(/(?:^|[^0-9p])(19[2-9]\d|20[0-2]\d)(?:[^0-9p]|$)/g);
+    if (!coincidencias) return false;
+
+    for (const m of coincidencias) {
+        const num = parseInt(m.replace(/\D/g, ""), 10);
+        if (filtroAnio === "2020" && num >= 2020 && num <= 2029) return true;
+        if (filtroAnio === "2010" && num >= 2010 && num <= 2019) return true;
+        if (filtroAnio === "2000" && num >= 2000 && num <= 2009) return true;
+        if (filtroAnio === "1990" && num >= 1990 && num <= 1999) return true;
+        if (filtroAnio === "1980" && num >= 1980 && num <= 1989) return true;
+        if (filtroAnio === "clasicas" && num < 1980) return true;
+    }
+    return false;
+}
+
+const cumpleAnioPrevGlobal = cumpleFiltroItem;
+cumpleFiltroItem = function (item, q, qCal, qAud) {
+    if (!cumpleAnioPrevGlobal(item, q, qCal, qAud)) return false;
+    const selAnio = document.getElementById("filtroGlobalAnio");
+    const qAnio = selAnio ? selAnio.value : "";
+    if (qAnio !== "") {
+        if (!cumpleRangoAnioGlobal(item.titulo + " " + item.ruta, qAnio)) return false;
+    }
+    return true;
+};
+
+const buscarAnioPrevGlobal = buscarGlobal;
+buscarGlobal = function () {
+    const q = document.getElementById("buscadorGlobal").value.trim().toLowerCase();
+    const qCal = document.getElementById("filtroGlobalCalidad").value.toLowerCase();
+    const qAud = document.getElementById("filtroGlobalAudio").value.toLowerCase();
+    const selCh = document.getElementById("filtroGlobalCanales");
+    const qCh = selCh ? selCh.value.toLowerCase() : "";
+    const selAnio = document.getElementById("filtroGlobalAnio");
+    const qAnio = selAnio ? selAnio.value : "";
+
+    if (q.length < 2 && qCal === "" && qAud === "" && qCh === "" && qAnio === "") {
+        buscarAnioPrevGlobal();
+        return;
+    }
+    if (q.length < 2 && qCal === "" && qAud === "" && qCh === "" && qAnio !== "") {
+        const origVal = document.getElementById("filtroGlobalCalidad").value;
+        document.getElementById("filtroGlobalCalidad").value = " ";
+        buscarAnioPrevGlobal();
+        document.getElementById("filtroGlobalCalidad").value = origVal;
+        return;
+    }
+    buscarAnioPrevGlobal();
+};
+
+const limpiarAnioPrevGlobal = limpiarFiltrosGlobal;
+limpiarFiltrosGlobal = function () {
+    const selAnio = document.getElementById("filtroGlobalAnio");
+    if (selAnio) selAnio.value = "";
+    limpiarAnioPrevGlobal();
+};
