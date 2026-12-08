@@ -1,12 +1,14 @@
 use eframe::egui;
+use ssh2::{CheckResult, KnownHostFileKind, Session};
 use std::fs;
-use std::io::Write;
+use std::net::TcpStream;
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+const ARCHIVO_KNOWN_HOSTS: &str = "known_hosts_scanner.txt";
 
 #[derive(Clone, Default)]
 pub struct EstadoFtp {
@@ -32,9 +34,12 @@ fn listar_archivos_web(modo_php: bool) -> Vec<PathBuf> {
         };
 
         let es_valido = if modo_php {
-            nombre == "index.php" || (nombre.starts_with("recursos_") && nombre.ends_with(".txt"))
-                || (nombre.starts_with("reporte_") && (nombre.ends_with(".php") || nombre.ends_with(".txt")))
-                || (nombre.starts_with("catalogo_") && nombre.ends_with(".js"))
+            nombre == "index.php"
+                || (nombre.starts_with("recursos_") && nombre.ends_with(".txt"))
+                || (nombre.starts_with("reporte_")
+                    && (nombre.ends_with(".php") || nombre.ends_with(".txt")))
+                || (nombre.starts_with("catalogo_")
+                    && (nombre.ends_with(".js") || nombre.ends_with(".txt")))
         } else {
             nombre == "index_videos.html"
                 || (nombre.starts_with("reporte_") && nombre.ends_with(".html"))
@@ -50,71 +55,233 @@ fn listar_archivos_web(modo_php: bool) -> Vec<PathBuf> {
     archivos
 }
 
-fn asegurar_huella_sftp(url_base: &str) -> Result<(), String> {
-    let sin_esquema = url_base.trim_start_matches("sftp://");
+// ---------------------------------------------------------------------------
+// SFTP integrado (libssh2). Sin curl.exe ni programas externos.
+// ---------------------------------------------------------------------------
+
+fn parsear_destino_sftp(
+    host_url: &str,
+    carpeta_remota: &str,
+) -> Result<(String, u16, String), String> {
+    let sin_esquema = host_url
+        .trim()
+        .trim_start_matches("sftp://")
+        .trim_end_matches('/');
+
     let (host, puerto) = match sin_esquema.rsplit_once(':') {
-        Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (h, p),
-        _ => (sin_esquema, "22"),
+        Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => {
+            let num = p
+                .parse::<u16>()
+                .map_err(|_| format!("Puerto SFTP no valido: {}", p))?;
+            (h.to_string(), num)
+        }
+        _ => (sin_esquema.to_string(), 22),
     };
-    let objetivo = if puerto == "22" {
-        host.to_string()
+
+    if host.is_empty() {
+        return Err("El host SFTP esta vacio.".to_string());
+    }
+
+    let carpeta = carpeta_remota.trim();
+    let absoluta = carpeta.starts_with('/');
+    let limpia = carpeta.trim_matches('/');
+    let ruta = if absoluta {
+        format!("/{}", limpia)
     } else {
-        format!("[{}]:{}", host, puerto)
+        limpia.to_string()
     };
 
-    let home = std::env::var("USERPROFILE")
-        .map_err(|_| "No se pudo localizar la carpeta de usuario (USERPROFILE).".to_string())?;
-    let dir_ssh = PathBuf::from(home).join(".ssh");
-    let known_hosts = dir_ssh.join("known_hosts");
+    Ok((host, puerto, ruta))
+}
 
-    if known_hosts.exists() {
-        let ya = Command::new("ssh-keygen")
-            .creation_flags(CREATE_NO_WINDOW)
-            .arg("-F")
-            .arg(&objetivo)
-            .arg("-f")
-            .arg(&known_hosts)
-            .output();
-        if let Ok(out) = ya {
-            if out.status.success() && !out.stdout.is_empty() {
-                return Ok(());
-            }
+fn unir_ruta(base: &str, nombre: &str) -> String {
+    if base.is_empty() {
+        nombre.to_string()
+    } else if base.ends_with('/') {
+        format!("{}{}", base, nombre)
+    } else {
+        format!("{}/{}", base, nombre)
+    }
+}
+
+fn verificar_huella(sess: &Session, host: &str, puerto: u16) -> Result<(), String> {
+    let mut kh = sess.known_hosts().map_err(|e| e.to_string())?;
+    let ruta = Path::new(ARCHIVO_KNOWN_HOSTS);
+
+    if ruta.exists() {
+        kh.read_file(ruta, KnownHostFileKind::OpenSSH)
+            .map_err(|e| format!("No se pudo leer {}: {}", ARCHIVO_KNOWN_HOSTS, e))?;
+    }
+
+    let (clave, tipo) = sess
+        .host_key()
+        .ok_or_else(|| "El servidor no presento ninguna clave de host.".to_string())?;
+
+    match kh.check_port(host, puerto, clave) {
+        CheckResult::Match => Ok(()),
+        CheckResult::NotFound => {
+            let nombre = if puerto == 22 {
+                host.to_string()
+            } else {
+                format!("[{}]:{}", host, puerto)
+            };
+            kh.add(&nombre, clave, "", tipo.into())
+                .map_err(|e| e.to_string())?;
+            kh.write_file(ruta, KnownHostFileKind::OpenSSH)
+                .map_err(|e| format!("No se pudo guardar {}: {}", ARCHIVO_KNOWN_HOSTS, e))?;
+            Ok(())
+        }
+        CheckResult::Mismatch => Err(format!(
+            "La huella SSH de {}:{} ha cambiado respecto a la guardada en {}. Si has reinstalado el servidor, borra su linea de ese archivo; si no, no subas nada: podria ser un ataque.",
+            host, puerto, ARCHIVO_KNOWN_HOSTS
+        )),
+        CheckResult::Failure => Err("No se pudo comprobar la huella del servidor.".to_string()),
+    }
+}
+
+fn conectar_sftp(host: &str, puerto: u16, usuario: &str, clave: &str) -> Result<Session, String> {
+    let tcp = TcpStream::connect((host, puerto))
+        .map_err(|e| format!("No se pudo conectar a {}:{} ({})", host, puerto, e))?;
+
+    let mut sess = Session::new().map_err(|e| e.to_string())?;
+    sess.set_tcp_stream(tcp);
+    sess.set_timeout(30_000);
+    sess.handshake()
+        .map_err(|e| format!("Fallo en el handshake SSH: {}", e))?;
+
+    verificar_huella(&sess, host, puerto)?;
+
+    sess.userauth_password(usuario, clave)
+        .map_err(|e| format!("Autenticacion rechazada: {}", e))?;
+    if !sess.authenticated() {
+        return Err("Autenticacion rechazada por el servidor.".to_string());
+    }
+
+    Ok(sess)
+}
+
+fn crear_directorios_remotos(sftp: &ssh2::Sftp, ruta: &str) -> Result<(), String> {
+    if ruta.is_empty() || ruta == "/" {
+        return Ok(());
+    }
+
+    let mut acumulada = String::new();
+    if ruta.starts_with('/') {
+        acumulada.push('/');
+    }
+
+    for parte in ruta.split('/').filter(|p| !p.is_empty()) {
+        if !acumulada.is_empty() && !acumulada.ends_with('/') {
+            acumulada.push('/');
+        }
+        acumulada.push_str(parte);
+
+        if sftp.stat(Path::new(&acumulada)).is_err() {
+            sftp.mkdir(Path::new(&acumulada), 0o755)
+                .map_err(|e| format!("No se pudo crear la carpeta '{}': {}", acumulada, e))?;
         }
     }
 
-    let out = Command::new("ssh-keyscan")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args(["-T", "10", "-p", puerto, host])
-        .output()
-        .map_err(|e| {
-            format!(
-                "No se pudo ejecutar ssh-keyscan (falta el cliente OpenSSH de Windows?): {}",
-                e
-            )
-        })?;
-
-    let claves: String = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    if claves.is_empty() {
-        return Err(format!(
-            "No se pudo obtener la huella de {}:{}. Comprueba host y puerto.",
-            host, puerto
-        ));
-    }
-
-    fs::create_dir_all(&dir_ssh).map_err(|e| e.to_string())?;
-    let mut fichero = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&known_hosts)
-        .map_err(|e| e.to_string())?;
-    writeln!(fichero, "\n{}", claves).map_err(|e| e.to_string())?;
     Ok(())
 }
+
+fn subir_archivo_sftp(sftp: &ssh2::Sftp, local: &Path, remoto: &str) -> Result<(), String> {
+    let mut origen = fs::File::open(local).map_err(|e| format!("No se pudo abrir el archivo: {}", e))?;
+    let mut destino = sftp
+        .create(Path::new(remoto))
+        .map_err(|e| format!("No se pudo crear {}: {}", remoto, e))?;
+    std::io::copy(&mut origen, &mut destino)
+        .map_err(|e| format!("Fallo al transferir: {}", e))?;
+    Ok(())
+}
+
+fn subir_por_sftp(
+    host_url: &str,
+    usuario: &str,
+    clave: &str,
+    carpeta_remota: &str,
+    archivos: &[PathBuf],
+    estado_ftp: &Arc<Mutex<EstadoFtp>>,
+    ctx: &egui::Context,
+) {
+    let fallo = |mensaje: String| {
+        let mut st = estado_ftp.lock().unwrap();
+        st.subiendo = false;
+        st.mensaje = format!("\u{274C} {}", mensaje);
+        ctx.request_repaint();
+    };
+
+    let (host, puerto, carpeta) = match parsear_destino_sftp(host_url, carpeta_remota) {
+        Ok(v) => v,
+        Err(e) => {
+            fallo(e);
+            return;
+        }
+    };
+
+    {
+        let mut st = estado_ftp.lock().unwrap();
+        st.mensaje = format!("Conectando por SFTP a {}:{}...", host, puerto);
+    }
+    ctx.request_repaint();
+
+    let sess = match conectar_sftp(&host, puerto, usuario.trim(), clave) {
+        Ok(s) => s,
+        Err(e) => {
+            fallo(e);
+            return;
+        }
+    };
+
+    let sftp = match sess.sftp() {
+        Ok(s) => s,
+        Err(e) => {
+            fallo(format!("No se pudo abrir el canal SFTP: {}", e));
+            return;
+        }
+    };
+
+    if let Err(e) = crear_directorios_remotos(&sftp, &carpeta) {
+        fallo(e);
+        return;
+    }
+
+    let total = archivos.len();
+    let mut subidos = 0_usize;
+
+    for (idx, archivo) in archivos.iter().enumerate() {
+        let nombre = archivo
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+
+        {
+            let mut st = estado_ftp.lock().unwrap();
+            st.actual = idx + 1;
+            st.mensaje = format!("Subiendo ({}/{}) {}...", idx + 1, total, nombre);
+        }
+        ctx.request_repaint();
+
+        let remoto = unir_ruta(&carpeta, nombre);
+        if let Err(e) = subir_archivo_sftp(&sftp, archivo, &remoto) {
+            fallo(format!("Error subiendo {}: {}", nombre, e));
+            return;
+        }
+        subidos += 1;
+    }
+
+    let mut st = estado_ftp.lock().unwrap();
+    st.subiendo = false;
+    st.mensaje = format!(
+        "\u{2705} \u{00A1}Subida completada! {} archivos actualizados en el servidor.",
+        subidos
+    );
+    ctx.request_repaint();
+}
+
+// ---------------------------------------------------------------------------
+// FTP / FTPS / FTPES con curl.exe
+// ---------------------------------------------------------------------------
 
 pub fn ejecutar_subida_ftp(
     host: String,
@@ -129,7 +296,7 @@ pub fn ejecutar_subida_ftp(
     if archivos.is_empty() {
         let mut st = estado_ftp.lock().unwrap();
         st.subiendo = false;
-        st.mensaje = "⚠ No se encontraron archivos web generados para subir.".to_string();
+        st.mensaje = "\u{26A0} No se encontraron archivos web generados para subir.".to_string();
         ctx.request_repaint();
         return;
     }
@@ -145,39 +312,35 @@ pub fn ejecutar_subida_ftp(
     ctx.request_repaint();
 
     let host_limpio = host.trim().trim_end_matches('/');
-    let es_sftp = host_limpio.starts_with("sftp://");
+
+    if host_limpio.starts_with("sftp://") {
+        subir_por_sftp(
+            host_limpio,
+            &usuario,
+            &clave,
+            &carpeta_remota,
+            &archivos,
+            &estado_ftp,
+            &ctx,
+        );
+        return;
+    }
+
     let es_ftpes = host_limpio.starts_with("ftpes://");
     let url_base = if es_ftpes {
         format!("ftp://{}", &host_limpio["ftpes://".len()..])
-    } else if es_sftp || host_limpio.starts_with("ftp://") || host_limpio.starts_with("ftps://") {
+    } else if host_limpio.starts_with("ftp://") || host_limpio.starts_with("ftps://") {
         host_limpio.to_string()
     } else {
         format!("ftp://{}", host_limpio)
     };
 
     let dir_limpio = carpeta_remota.trim().trim_matches('/');
-    let ruta_absoluta = carpeta_remota.trim().starts_with('/');
-    let ruta_remota_base = if es_sftp && !ruta_absoluta {
-        if dir_limpio.is_empty() {
-            format!("{}/~/", url_base)
-        } else {
-            format!("{}/~/{}/", url_base, dir_limpio)
-        }
-    } else if dir_limpio.is_empty() {
+    let ruta_remota_base = if dir_limpio.is_empty() {
         format!("{}/", url_base)
     } else {
         format!("{}/{}/", url_base, dir_limpio)
     };
-
-    if es_sftp {
-        if let Err(e) = asegurar_huella_sftp(host_limpio) {
-            let mut st = estado_ftp.lock().unwrap();
-            st.subiendo = false;
-            st.mensaje = format!("❌ Huella SSH: {}", e);
-            ctx.request_repaint();
-            return;
-        }
-    }
 
     let credenciales = format!("{}:{}", usuario.trim(), clave);
     let mut subidos = 0_usize;
@@ -207,9 +370,7 @@ pub fn ejecutar_subida_ftp(
             "--retry-delay",
             "2",
         ]);
-        if !es_sftp {
-            cmd.arg("--ftp-pasv");
-        }
+        cmd.arg("--ftp-pasv");
         if es_ftpes {
             cmd.arg("--ssl-reqd");
         }
@@ -228,14 +389,14 @@ pub fn ejecutar_subida_ftp(
                 let detalle = err.lines().next().unwrap_or("Error FTP desconocido").trim();
                 let mut st = estado_ftp.lock().unwrap();
                 st.subiendo = false;
-                st.mensaje = format!("❌ Error subiendo {}: {}", nombre_archivo, detalle);
+                st.mensaje = format!("\u{274C} Error subiendo {}: {}", nombre_archivo, detalle);
                 ctx.request_repaint();
                 return;
             }
             Err(e) => {
                 let mut st = estado_ftp.lock().unwrap();
                 st.subiendo = false;
-                st.mensaje = format!("❌ No se pudo ejecutar curl.exe: {}", e);
+                st.mensaje = format!("\u{274C} No se pudo ejecutar curl.exe: {}", e);
                 ctx.request_repaint();
                 return;
             }
@@ -244,6 +405,9 @@ pub fn ejecutar_subida_ftp(
 
     let mut st = estado_ftp.lock().unwrap();
     st.subiendo = false;
-    st.mensaje = format!("✅ ¡Subida completada! {} archivos actualizados en el servidor.", subidos);
+    st.mensaje = format!(
+        "\u{2705} \u{00A1}Subida completada! {} archivos actualizados en el servidor.",
+        subidos
+    );
     ctx.request_repaint();
 }
