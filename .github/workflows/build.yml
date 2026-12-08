@@ -32,10 +32,14 @@ jobs:
       - name: Descargar ffprobe
         if: steps.cache-ffprobe.outputs.cache-hit != 'true'
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           New-Item -ItemType Directory -Force -Path ffprobe_dist
-          $url = "https://github.com/GyanD/codexffmpeg/releases/latest/download/ffmpeg-release-essentials.zip"
-          Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; "User-Agent" = "github-actions" }
+          $asset = $release.assets | Where-Object { $_.name -like "*essentials_build.zip" } | Select-Object -First 1
+          if (-not $asset) { throw "No se encontro el asset essentials_build.zip en la ultima release" }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "ffmpeg.zip"
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_temp"
           $ffprobePath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
           Copy-Item $ffprobePath.FullName -Destination "ffprobe_dist\"
