@@ -22,14 +22,21 @@ jobs:
       - name: Compilar aplicación en modo Release
         run: cargo build --release
 
+      - name: Cachear ffprobe
+        id: cache-ffprobe
+        uses: actions/cache@v4
+        with:
+          path: ffprobe_dist
+          key: ffprobe-windows-v1
+
       - name: Descargar ffprobe
+        if: steps.cache-ffprobe.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path ffprobe_dist
-          $url = "https://gyan.dev" + "/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          $url = "https://github.com/GyanD/codexffmpeg/releases/latest/download/ffmpeg-release-essentials.zip"
           Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_temp"
-          
           $ffprobePath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
           Copy-Item $ffprobePath.FullName -Destination "ffprobe_dist\"
 
