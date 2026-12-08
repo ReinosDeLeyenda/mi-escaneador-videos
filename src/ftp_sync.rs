@@ -31,7 +31,7 @@ fn listar_archivos_web(modo_php: bool) -> Vec<PathBuf> {
         };
 
         let es_valido = if modo_php {
-            nombre == "index.php"
+            nombre == "index.php" || (nombre.starts_with("recursos_") && nombre.ends_with(".txt"))
                 || (nombre.starts_with("reporte_") && (nombre.ends_with(".php") || nombre.ends_with(".txt")))
                 || (nombre.starts_with("catalogo_") && nombre.ends_with(".js"))
         } else {

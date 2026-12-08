@@ -1,4 +1,4 @@
-use crate::models::{ResumenDisco, VideoInfo};
+﻿use crate::models::{ResumenDisco, VideoInfo};
 use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
@@ -251,7 +251,7 @@ pub fn generar_html_disco(
         }
     }
 
-    let pie_html = format!("</tbody></table><script>{}</script></body></html>", JS);
+    let pie_html = if modo_php { fs::write("recursos_disco_js.txt", JS)?; String::from("</tbody></table>\n<script>\n<?php if (file_exists('recursos_disco_js.txt')) { readfile('recursos_disco_js.txt'); } ?>\n</script>\n</body>\n</html>") } else { format!("</tbody></table><script>{}</script></body></html>", JS) };
 
     if modo_php {
         let archivo_txt = format!("reporte_{}.txt", resumen.id_disco);
