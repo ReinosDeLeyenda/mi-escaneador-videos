@@ -17,18 +17,20 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
     let mut stats_globales = EstadisticasGraficos::default();
     let mut novedades_globales: Vec<(&str, &VideoInfo)> = Vec::new();
     let mut idiomas_globales: BTreeSet<String> = BTreeSet::new();
-    let mut catalogo_js = Vec::new();
+    let mut scripts_catalogos_html = String::new();
 
     for r in resumenes {
         stats_globales.sumar(&r.stats);
         for nov in &r.novedades {
             novedades_globales.push((r.letra_limpia.as_str(), nov));
         }
+
+        let mut catalogo_disco = Vec::with_capacity(r.items_busqueda.len());
         for item in &r.items_busqueda {
             for a in item.audios.split(" / ") {
                 idiomas_globales.insert(a.trim().to_string());
             }
-            catalogo_js.push(serde_json::json!({
+            catalogo_disco.push(serde_json::json!({
                 "disco": r.letra_limpia,
                 "archivo": r.archivo_html,
                 "conectado": r.conectado,
@@ -42,13 +44,19 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                 "episodios": item.episodios
             }));
         }
-    }
 
-    let contenido_js = format!(
-        "window.CATALOGO_GLOBAL = {};",
-        serde_json::to_string(&catalogo_js).unwrap_or_else(|_| "[]".to_string())
-    );
-    fs::write("catalogo_global.js", contenido_js)?;
+        let archivo_js_disco = format!("catalogo_{}.js", r.id_disco);
+        let contenido_js = format!(
+            "window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat({});",
+            serde_json::to_string(&catalogo_disco).unwrap_or_else(|_| "[]".to_string())
+        );
+        fs::write(&archivo_js_disco, contenido_js)?;
+
+        scripts_catalogos_html.push_str(&format!(
+            "<script src=\"{}\"></script>\n",
+            encode_text(&archivo_js_disco)
+        ));
+    }
 
     let mut html = format!(
         "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\"><title>Índice General de Vídeos</title><style>{} body {{ max-width: 1200px; }}</style></head><body>",
@@ -141,7 +149,8 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
     }
 
     html.push_str(&format!(
-        "</div><script src=\"catalogo_global.js\"></script><script>{}</script></body></html>",
+        "</div>{}<script>{}</script></body></html>",
+        scripts_catalogos_html,
         INDEX_JS
     ));
 
