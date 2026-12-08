@@ -60,26 +60,6 @@ pub fn es_video_valido(path: &Path) -> bool {
     false
 }
 
-fn normalizar_idioma(codigo: &str) -> String {
-    match codigo.trim().to_lowercase().as_str() {
-        "spa" | "es" | "esp" | "cas" => "ESP".to_string(),
-        "eng" | "en" => "ENG".to_string(),
-        "jpn" | "ja" | "jap" => "JAP".to_string(),
-        "eus" | "baq" | "eu" => "EUS".to_string(),
-        "cat" | "ca" => "CAT".to_string(),
-        "glg" | "gl" => "GAL".to_string(),
-        "fre" | "fra" | "fr" => "FRA".to_string(),
-        "ger" | "deu" | "de" => "ALE".to_string(),
-        "ita" | "it" => "ITA".to_string(),
-        "por" | "pt" => "POR".to_string(),
-        "kor" | "ko" => "COR".to_string(),
-        "chi" | "zho" | "zh" => "CHI".to_string(),
-        "rus" | "ru" => "RUS".to_string(),
-        "und" | "" => "Sin idioma".to_string(),
-        otro => otro.to_uppercase(),
-    }
-}
-
 fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String)> {
     let mut resolucion = String::new();
     let mut pixeles = 0_u64;
@@ -109,7 +89,16 @@ fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String)
             }
             "audio" => {
                 let lang_raw = partes.get(1).copied().unwrap_or("");
-                lista_audios.push(normalizar_idioma(lang_raw));
+                let title_raw = partes.get(2).copied().unwrap_or("");
+                let mut idioma = crate::lang_detector::normalizar_codigo_idioma(lang_raw);
+                if idioma == "Sin idioma" {
+                    if let Some(desde_titulo) =
+                        crate::lang_detector::deducir_desde_titulo_pista(title_raw)
+                    {
+                        idioma = desde_titulo;
+                    }
+                }
+                lista_audios.push(idioma);
             }
             _ => {}
         }
@@ -141,7 +130,7 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
             "-err_detect",
             "ignore_err",
             "-show_entries",
-            "stream=codec_type,width,height:stream_tags=language",
+            "stream=codec_type,width,height:stream_tags=language,title",
             "-of",
             "csv=p=0:s=|",
         ])
@@ -169,7 +158,7 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
             "-probesize",
             "100M",
             "-show_entries",
-            "stream=codec_type,width,height:stream_tags=language",
+            "stream=codec_type,width,height:stream_tags=language,title",
             "-of",
             "csv=p=0:s=|",
         ])
@@ -337,35 +326,72 @@ pub fn ejecutar_escaneo(
                     None
                 };
 
-                let (resolucion, pixeles_totales, ancho, alto, audios, es_nuevo) = match datos_video
-                {
-                    Some(cached) => (cached.0, cached.1, cached.2, cached.3, cached.4, false),
-                    None => {
-                        let analizado = obtener_metadatos_multimedia(path);
-                        if analizado.2 > 0 && analizado.3 > 0 {
+                let (resolucion, pixeles_totales, ancho, alto, mut audios, es_nuevo) =
+                    match datos_video {
+                        Some(cached) => (cached.0, cached.1, cached.2, cached.3, cached.4, false),
+                        None => {
+                            let analizado = obtener_metadatos_multimedia(path);
+                            if analizado.2 > 0 && analizado.3 > 0 {
+                                nuevas_entradas.lock().unwrap().push((
+                                    ruta.clone(),
+                                    EntradaCache {
+                                        tamano_bytes,
+                                        modificado_seg,
+                                        resolucion: analizado.0.clone(),
+                                        pixeles_totales: analizado.1,
+                                        ancho: analizado.2,
+                                        alto: analizado.3,
+                                        audios: analizado.4.clone(),
+                                    },
+                                ));
+                            }
+                            (
+                                analizado.0,
+                                analizado.1,
+                                analizado.2,
+                                analizado.3,
+                                analizado.4,
+                                true,
+                            )
+                        }
+                    };
+
+                if audios.contains("Sin idioma") {
+                    let pistas: Vec<&str> = audios.split(" / ").collect();
+                    let num_sin = pistas.iter().filter(|&&p| p == "Sin idioma").count();
+                    if let Some(deducido) = crate::lang_detector::deducir_idiomas_por_ruta(
+                        &ruta,
+                        &obj.etiqueta,
+                        obj.es_peliculas,
+                        num_sin,
+                    ) {
+                        let mut finales: BTreeSet<String> = BTreeSet::new();
+                        for p in &pistas {
+                            if *p != "Sin idioma" {
+                                finales.insert(p.to_string());
+                            }
+                        }
+                        for d in deducido.split(" / ") {
+                            finales.insert(d.to_string());
+                        }
+                        audios = finales.into_iter().collect::<Vec<_>>().join(" / ");
+
+                        if ancho > 0 && alto > 0 {
                             nuevas_entradas.lock().unwrap().push((
                                 ruta.clone(),
                                 EntradaCache {
                                     tamano_bytes,
                                     modificado_seg,
-                                    resolucion: analizado.0.clone(),
-                                    pixeles_totales: analizado.1,
-                                    ancho: analizado.2,
-                                    alto: analizado.3,
-                                    audios: analizado.4.clone(),
+                                    resolucion: resolucion.clone(),
+                                    pixeles_totales,
+                                    ancho,
+                                    alto,
+                                    audios: audios.clone(),
                                 },
                             ));
                         }
-                        (
-                            analizado.0,
-                            analizado.1,
-                            analizado.2,
-                            analizado.3,
-                            analizado.4,
-                            true,
-                        )
                     }
-                };
+                }
 
                 let procesados = contador.fetch_add(1, Ordering::Relaxed) + 1;
                 if procesados % 20 == 0 || procesados == total {

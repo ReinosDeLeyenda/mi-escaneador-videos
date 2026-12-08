@@ -4,6 +4,7 @@ mod cache;
 mod config;
 mod gui;
 mod icon;
+mod lang_detector;
 mod models;
 mod scanner;
 mod tree;
