@@ -189,3 +189,62 @@ function toggleTema() {
     }
     actualizarTextoBotonTema();
 })();
+
+let filtroFormatoQuesito = "";
+
+const filtrarOriginal = filtrar;
+filtrar = function () {
+    filtrarOriginal();
+    if (!filtroFormatoQuesito) return;
+
+    const filasPrincipales = document.querySelectorAll("#tabla > tbody > tr.fila-principal");
+    filasPrincipales.forEach(fila => {
+        if (fila.style.display === "none") return;
+        const fmt = fila.children[1].innerText.toLowerCase();
+        const coincide = filtroFormatoQuesito === "otros"
+            ? (!fmt.includes("mkv") && !fmt.includes("mp4") && !fmt.includes("avi"))
+            : fmt.includes(filtroFormatoQuesito);
+
+        if (!coincide) {
+            fila.style.display = "none";
+            const grupo = fila.getAttribute("data-grupo");
+            const filaDet = document.getElementById("det_" + grupo);
+            if (filaDet) filaDet.style.display = "none";
+        }
+    });
+};
+
+const limpiarOriginal = limpiarFiltrosDisco;
+limpiarFiltrosDisco = function () {
+    filtroFormatoQuesito = "";
+    limpiarOriginal();
+};
+
+function filtrarDesdeQuesito(tipo, valor) {
+    const selCal = document.getElementById("filtroCalidad");
+    const selAud = document.getElementById("filtroAudio");
+
+    if (tipo === "calidad" && selCal) {
+        selCal.value = (selCal.value === valor) ? "" : valor;
+    } else if (tipo === "idioma" && selAud) {
+        if (valor === "Otros") {
+            // Filtrar por los idiomas del desplegable que no están en el Top 3
+            const top3 = Array.from(document.querySelectorAll(".grafico-card:nth-child(3) .leyenda-item span:nth-child(2)"))
+                .map(el => el.innerText.trim())
+                .filter(t => t !== "Otros");
+            const resto = Array.from(selAud.options)
+                .map(o => o.value)
+                .filter(v => v && !top3.includes(v));
+            selAud.value = resto.length > 0 ? resto[0] : "";
+        } else {
+            selAud.value = (selAud.value === valor) ? "" : valor;
+        }
+    } else if (tipo === "formato") {
+        const valLower = valor.toLowerCase();
+        filtroFormatoQuesito = (filtroFormatoQuesito === valLower) ? "" : valLower;
+    }
+
+    filtrar();
+    const barra = document.querySelector(".barra-filtros");
+    if (barra) barra.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}

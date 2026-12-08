@@ -794,3 +794,27 @@ body.dark-mode .novedades-tabla-wrap td {
     border-bottom-color: #1f2937;
     color: #e2e8f0;
 }
+
+.sector-quesito {
+    cursor: pointer;
+    transition: opacity 0.15s;
+}
+
+.sector-quesito:hover {
+    opacity: 0.78;
+}
+
+.quesito-clicable {
+    cursor: pointer;
+    padding: 0.18rem 0.35rem;
+    border-radius: 4px;
+    transition: background 0.15s;
+}
+
+.quesito-clicable:hover {
+    background: #eff6ff;
+}
+
+body.dark-mode .quesito-clicable:hover {
+    background: #1e293b;
+}

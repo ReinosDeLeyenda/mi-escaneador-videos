@@ -179,3 +179,32 @@ function toggleTema() {
     }
     actualizarTextoBotonTema();
 })();
+
+function filtrarDesdeQuesito(tipo, valor) {
+    const inpBuscador = document.getElementById("buscadorGlobal");
+    const selCal = document.getElementById("filtroGlobalCalidad");
+    const selAud = document.getElementById("filtroGlobalAudio");
+
+    if (tipo === "calidad" && selCal) {
+        selCal.value = (selCal.value === valor) ? "" : valor;
+    } else if (tipo === "idioma" && selAud) {
+        if (valor === "Otros") {
+            const top3 = Array.from(document.querySelectorAll(".grafico-card:nth-child(3) .leyenda-item span:nth-child(2)"))
+                .map(el => el.innerText.trim())
+                .filter(t => t !== "Otros");
+            const resto = Array.from(selAud.options)
+                .map(o => o.value)
+                .filter(v => v && !top3.includes(v));
+            selAud.value = resto.length > 0 ? resto[0] : "";
+        } else {
+            selAud.value = (selAud.value === valor) ? "" : valor;
+        }
+    } else if (tipo === "formato" && inpBuscador) {
+        const tag = valor === "Otros" ? "ogm" : valor.toLowerCase();
+        inpBuscador.value = (inpBuscador.value.trim().toLowerCase() === tag) ? "" : tag;
+    }
+
+    buscarGlobal();
+    const box = document.querySelector(".buscador-global-box");
+    if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}

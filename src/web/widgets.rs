@@ -3,7 +3,11 @@ use crate::web::disco_page::formatear_tamano;
 use crate::web::grouper::etiqueta_calidad;
 use html_escape::encode_text;
 
-pub fn generar_svg_quesito(titulo: &str, segmentos: &[(&str, usize, &str)]) -> String {
+pub fn generar_svg_quesito(
+    titulo: &str,
+    tipo_filtro: &str,
+    segmentos: &[(&str, usize, &str)],
+) -> String {
     let total: usize = segmentos.iter().map(|s| s.1).sum();
     if total == 0 {
         return String::new();
@@ -17,18 +21,27 @@ pub fn generar_svg_quesito(titulo: &str, segmentos: &[(&str, usize, &str)]) -> S
 
     for (etiqueta, valor, color) in segmentos {
         let pct = (*valor as f64 / total as f64) * 100.0;
+        let esc_tipo = encode_text(tipo_filtro);
+        let esc_etiqueta = encode_text(etiqueta);
+        let accion_click = if *valor > 0 {
+            format!("onclick=\"filtrarDesdeQuesito('{}', '{}')\"", esc_tipo, esc_etiqueta)
+        } else {
+            String::new()
+        };
+        let clase_click = if *valor > 0 { " quesito-clicable" } else { "" };
+
         if *valor > 0 {
             let longitud = (*valor as f64 / total as f64) * circunferencia;
             let offset = -acumulado;
             circulos_svg.push_str(&format!(
-                "<circle r=\"{}\" cx=\"50\" cy=\"50\" fill=\"transparent\" stroke=\"{}\" stroke-width=\"16\" stroke-dasharray=\"{:.2} {:.2}\" stroke-dashoffset=\"{:.2}\" />",
-                radio, color, longitud, circunferencia, offset
+                "<circle class=\"sector-quesito\" {} r=\"{}\" cx=\"50\" cy=\"50\" fill=\"transparent\" stroke=\"{}\" stroke-width=\"16\" stroke-dasharray=\"{:.2} {:.2}\" stroke-dashoffset=\"{:.2}\"><title>{}: {} ({:.1}%)</title></circle>",
+                accion_click, radio, color, longitud, circunferencia, offset, esc_etiqueta, valor, pct
             ));
             acumulado += longitud;
         }
         leyenda_html.push_str(&format!(
-            "<div class=\"leyenda-item\"><span class=\"leyenda-color\" style=\"background:{};\"></span><span>{}</span><strong>{} ({:.1}%)</strong></div>",
-            color, encode_text(etiqueta), valor, pct
+            "<div class=\"leyenda-item{}\" {}><span class=\"leyenda-color\" style=\"background:{};\"></span><span>{}</span><strong>{} ({:.1}%)</strong></div>",
+            clase_click, accion_click, color, esc_etiqueta, valor, pct
         ));
     }
 
@@ -44,6 +57,7 @@ pub fn generar_svg_quesito(titulo: &str, segmentos: &[(&str, usize, &str)]) -> S
 pub fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
     let q_calidad = generar_svg_quesito(
         "Distribución por Calidad",
+        "calidad",
         &[
             ("UHD (4K)", stats.uhd, "#8b5cf6"),
             ("FHD (1080p)", stats.fhd, "#2563eb"),
@@ -53,6 +67,7 @@ pub fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
     );
     let q_formato = generar_svg_quesito(
         "Distribución por Formato",
+        "formato",
         &[
             ("MKV", stats.mkv, "#0ea5e9"),
             ("MP4", stats.mp4, "#f59e0b"),
@@ -61,7 +76,6 @@ pub fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
         ],
     );
 
-    // Ordenar idiomas de mayor a menor frecuencia (excluyendo "Sin audio" / "-")
     let mut lista_idiomas: Vec<(&str, usize)> = stats
         .idiomas
         .iter()
@@ -86,7 +100,7 @@ pub fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
         segs_idiomas.push(("Otros", otros_count, colores_idiomas[3]));
     }
 
-    let q_idiomas = generar_svg_quesito("Distribución por Idioma", &segs_idiomas);
+    let q_idiomas = generar_svg_quesito("Distribución por Idioma", "idioma", &segs_idiomas);
 
     format!(
         "<div class=\"graficos-grid\">{}{}{}</div>",
