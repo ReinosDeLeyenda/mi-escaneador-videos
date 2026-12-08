@@ -361,3 +361,128 @@ limpiarFiltrosDisco = function () {
     if (selAnio) selAnio.value = "";
     limpiarConAnioPrev();
 };
+
+// === FILTRO RAPIDO (indice precalculado + una sola pasada + debounce) ===
+let _idxFiltro = null;
+let _tFiltro = null;
+
+function construirIndiceFiltro() {
+    const filas = [];
+    document.querySelectorAll("#tabla > tbody > tr.fila-principal").forEach(fila => {
+        const grupo = fila.getAttribute("data-grupo");
+        const det = document.getElementById("det_" + grupo);
+        const c = fila.children;
+        const eps = [];
+        if (det) {
+            det.querySelectorAll("tbody > tr").forEach(sf => {
+                eps.push({
+                    el: sf,
+                    texto: sf.textContent.toLowerCase(),
+                    cal: (sf.getAttribute("data-calidad") || "").toLowerCase(),
+                    aud: (sf.getAttribute("data-audio") || "").toLowerCase().split(" / ").map(s => s.trim()),
+                    can: (sf.getAttribute("data-canales") || "").toLowerCase().split(" / ").map(s => s.trim())
+                });
+            });
+        }
+        filas.push({
+            el: fila,
+            det: det,
+            btn: det ? document.getElementById("btn_" + grupo) : null,
+            texto: fila.textContent.toLowerCase(),
+            cal: (fila.getAttribute("data-calidad") || "").toLowerCase(),
+            aud: (fila.getAttribute("data-audio") || "").toLowerCase().split(" / ").map(s => s.trim()),
+            can: (fila.getAttribute("data-canales") || "").toLowerCase().split(" / ").map(s => s.trim()),
+            fmt: c[1].textContent.toLowerCase(),
+            textoAnio: c[0].textContent + " " + c[5].textContent,
+            eps: eps
+        });
+    });
+    return filas;
+}
+
+function setDisp(el, v) {
+    if (el && el.style.display !== v) el.style.display = v;
+}
+
+function filtrarRapido() {
+    if (!_idxFiltro) _idxFiltro = construirIndiceFiltro();
+
+    const qTexto = document.getElementById("buscador").value.trim().toLowerCase();
+    const qCal = document.getElementById("filtroCalidad").value.toLowerCase();
+    const qAud = document.getElementById("filtroAudio").value.toLowerCase();
+    const selCh = document.getElementById("filtroCanales");
+    const qCh = selCh ? selCh.value.toLowerCase() : "";
+    const selAnio = document.getElementById("filtroAnio");
+    const qAnio = selAnio ? selAnio.value : "";
+    const hayFiltroActivo = qTexto.length > 0 || qCal !== "" || qAud !== "";
+
+    const cumple = (texto, cal, aud) =>
+        (qTexto === "" || texto.includes(qTexto)) &&
+        (qCal === "" || cal.includes(qCal)) &&
+        (qAud === "" || aud.includes(qAud));
+
+    for (const f of _idxFiltro) {
+        const coincidePrincipal = cumple(f.texto, f.cal, f.aud);
+        let mostrar;
+
+        if (f.det) {
+            let anioEp = null;
+            if (qAnio && f.eps.length) {
+                anioEp = f.eps.map(e => cumpleRangoAnio(e.texto, qAnio));
+                if (!anioEp.some(Boolean) && cumpleRangoAnio(f.textoAnio, qAnio)) {
+                    anioEp = anioEp.map(() => true);
+                }
+            }
+            let algunEp = false;
+            for (let i = 0; i < f.eps.length; i++) {
+                const e = f.eps[i];
+                let ok = cumple(e.texto, e.cal, e.aud);
+                if (ok && qCh !== "" && !e.can.includes(qCh)) ok = false;
+                if (ok && anioEp && !anioEp[i]) ok = false;
+                setDisp(e.el, ok ? "" : "none");
+                if (ok) algunEp = true;
+            }
+            mostrar = algunEp;
+        } else {
+            mostrar = coincidePrincipal;
+            if (mostrar && qCh !== "" && !f.can.includes(qCh)) mostrar = false;
+            if (mostrar && qAnio && !cumpleRangoAnio(f.textoAnio, qAnio)) mostrar = false;
+        }
+
+        if (mostrar && filtroFormatoQuesito) {
+            const coincideFmt = filtroFormatoQuesito === "otros"
+                ? (!f.fmt.includes("mkv") && !f.fmt.includes("mp4") && !f.fmt.includes("avi"))
+                : f.fmt.includes(filtroFormatoQuesito);
+            if (!coincideFmt) mostrar = false;
+        }
+
+        setDisp(f.el, mostrar ? "" : "none");
+
+        if (f.det) {
+            if (!mostrar) {
+                setDisp(f.det, "none");
+                if (f.btn) f.btn.innerText = "+";
+            } else if (hayFiltroActivo && !coincidePrincipal) {
+                setDisp(f.det, "table-row");
+                if (f.btn) f.btn.innerText = "-";
+            }
+        }
+    }
+}
+
+function filtrarDebounce() {
+    clearTimeout(_tFiltro);
+    _tFiltro = setTimeout(filtrarRapido, 180);
+}
+
+// Sustituye toda la cadena de filtrar() anterior
+filtrar = filtrarRapido;
+
+// El cuadro de texto pasa de onkeyup directo a debounce
+(function () {
+    const inp = document.getElementById("buscador");
+    if (inp) {
+        inp.removeAttribute("onkeyup");
+        inp.addEventListener("input", filtrarDebounce);
+    }
+})();
