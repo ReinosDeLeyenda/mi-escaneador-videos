@@ -14,6 +14,14 @@ pub struct EstadisticasGraficos {
     pub otros_formatos: usize,
     #[serde(default)]
     pub idiomas: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub mono: usize,
+    #[serde(default)]
+    pub stereo: usize,
+    #[serde(default)]
+    pub surround_51: usize,
+    #[serde(default)]
+    pub otros_canales: usize,
 }
 
 impl EstadisticasGraficos {
@@ -26,6 +34,10 @@ impl EstadisticasGraficos {
         self.mp4 += otra.mp4;
         self.avi += otra.avi;
         self.otros_formatos += otra.otros_formatos;
+        self.mono += otra.mono;
+        self.stereo += otra.stereo;
+        self.surround_51 += otra.surround_51;
+        self.otros_canales += otra.otros_canales;
         for (lang, count) in &otra.idiomas {
             *self.idiomas.entry(lang.clone()).or_insert(0) += count;
         }
@@ -43,6 +55,7 @@ pub struct VideoInfo {
     pub ancho: u64,
     pub alto: u64,
     pub audios: String,
+    pub canales: String,
     pub es_nuevo: bool,
 }
 
@@ -54,6 +67,8 @@ pub struct ItemBuscadorGlobal {
     pub calidad: String,
     #[serde(default)]
     pub audios: String,
+    #[serde(default)]
+    pub canales: String,
     pub tamano: String,
     pub ruta: String,
     #[serde(default)]

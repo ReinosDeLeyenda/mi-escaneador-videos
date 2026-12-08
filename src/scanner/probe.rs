@@ -1,16 +1,28 @@
+use std::collections::BTreeSet;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String)> {
+fn clasificar_canales(num_canales: u64) -> &'static str {
+    match num_canales {
+        1 => "Mono",
+        2 => "Stereo",
+        6 => "5.1",
+        0 => "Otros",
+        _ => "Otros",
+    }
+}
+
+fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String, String)> {
     let mut resolucion = String::new();
     let mut pixeles = 0_u64;
     let mut ancho = 0_u64;
     let mut alto = 0_u64;
     let mut video_encontrado = false;
     let mut lista_audios: Vec<String> = Vec::new();
+    let mut set_canales: BTreeSet<&'static str> = BTreeSet::new();
 
     for linea in texto.lines() {
         let partes: Vec<&str> = linea.trim().split('|').collect();
@@ -32,8 +44,14 @@ fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String)
                 }
             }
             "audio" => {
-                let lang_raw = partes.get(1).copied().unwrap_or("");
-                let title_raw = partes.get(2).copied().unwrap_or("");
+                let ch_num = partes
+                    .get(1)
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+                set_canales.insert(clasificar_canales(ch_num));
+
+                let lang_raw = partes.get(2).copied().unwrap_or("");
+                let title_raw = partes.get(3).copied().unwrap_or("");
                 let mut idioma = crate::lang_detector::normalizar_codigo_idioma(lang_raw);
                 if idioma == "Sin idioma" {
                     if let Some(desde_titulo) =
@@ -59,13 +77,25 @@ fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String)
         } else {
             lista_audios.join(" / ")
         };
-        return Some((res_final, pixeles, ancho, alto, audios_texto));
+        let canales_texto = if set_canales.is_empty() {
+            "-".to_string()
+        } else {
+            set_canales.into_iter().collect::<Vec<_>>().join(" / ")
+        };
+        return Some((
+            res_final,
+            pixeles,
+            ancho,
+            alto,
+            audios_texto,
+            canales_texto,
+        ));
     }
 
     None
 }
 
-pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, String) {
+pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, String, String) {
     let salida = Command::new("ffprobe.exe")
         .creation_flags(CREATE_NO_WINDOW)
         .args([
@@ -74,7 +104,7 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
             "-err_detect",
             "ignore_err",
             "-show_entries",
-            "stream=codec_type,width,height:stream_tags=language,title",
+            "stream=codec_type,width,height,channels:stream_tags=language,title",
             "-of",
             "csv=p=0:s=|",
         ])
@@ -102,7 +132,7 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
             "-probesize",
             "100M",
             "-show_entries",
-            "stream=codec_type,width,height:stream_tags=language,title",
+            "stream=codec_type,width,height,channels:stream_tags=language,title",
             "-of",
             "csv=p=0:s=|",
         ])
@@ -128,13 +158,14 @@ pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, Stri
                 format!("Error: {}", motivo.chars().take(45).collect::<String>())
             };
 
-            (resumen_err, 0, 0, 0, "-".to_string())
+            (resumen_err, 0, 0, 0, "-".to_string(), "-".to_string())
         }
         Err(_) => (
             "Error / Sin ffprobe".to_string(),
             0,
             0,
             0,
+            "-".to_string(),
             "-".to_string(),
         ),
     }

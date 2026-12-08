@@ -151,6 +151,7 @@ pub fn ejecutar_escaneo(
                     if entry.tamano_bytes == tamano_bytes
                         && entry.modificado_seg == modificado_seg
                         && !entry.audios.is_empty()
+                        && !entry.canales.is_empty()
                     {
                         desde_cache.fetch_add(1, Ordering::Relaxed);
                         Some((
@@ -159,6 +160,7 @@ pub fn ejecutar_escaneo(
                             entry.ancho,
                             entry.alto,
                             entry.audios.clone(),
+                            entry.canales.clone(),
                         ))
                     } else {
                         None
@@ -167,9 +169,11 @@ pub fn ejecutar_escaneo(
                     None
                 };
 
-                let (resolucion, pixeles_totales, ancho, alto, mut audios, es_nuevo) =
+                let (resolucion, pixeles_totales, ancho, alto, mut audios, canales, es_nuevo) =
                     match datos_video {
-                        Some(cached) => (cached.0, cached.1, cached.2, cached.3, cached.4, false),
+                        Some(cached) => (
+                            cached.0, cached.1, cached.2, cached.3, cached.4, cached.5, false,
+                        ),
                         None => {
                             let analizado = obtener_metadatos_multimedia(path);
                             if analizado.2 > 0 && analizado.3 > 0 {
@@ -183,6 +187,7 @@ pub fn ejecutar_escaneo(
                                         ancho: analizado.2,
                                         alto: analizado.3,
                                         audios: analizado.4.clone(),
+                                        canales: analizado.5.clone(),
                                     },
                                 ));
                             }
@@ -192,6 +197,7 @@ pub fn ejecutar_escaneo(
                                 analizado.2,
                                 analizado.3,
                                 analizado.4,
+                                analizado.5,
                                 true,
                             )
                         }
@@ -228,6 +234,7 @@ pub fn ejecutar_escaneo(
                                     ancho,
                                     alto,
                                     audios: audios.clone(),
+                                    canales: canales.clone(),
                                 },
                             ));
                         }
@@ -252,6 +259,7 @@ pub fn ejecutar_escaneo(
                     ancho,
                     alto,
                     audios,
+                    canales,
                     es_nuevo,
                 }
             })

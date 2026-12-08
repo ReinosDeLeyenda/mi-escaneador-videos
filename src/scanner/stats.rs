@@ -33,6 +33,16 @@ pub fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
         for lang in idiomas_unicos {
             *stats.idiomas.entry(lang).or_insert(0) += 1;
         }
+
+        for ch in v.canales.split(" / ") {
+            match ch.trim() {
+                "Mono" => stats.mono += 1,
+                "Stereo" => stats.stereo += 1,
+                "5.1" => stats.surround_51 += 1,
+                "Otros" => stats.otros_canales += 1,
+                _ => {}
+            }
+        }
     }
     stats
 }
@@ -57,6 +67,7 @@ pub fn construir_items_busqueda(
                         etiqueta_calidad(v.ancho, v.alto)
                     ),
                     audios: v.audios.clone(),
+                    canales: v.canales.clone(),
                     tamano: formatear_tamano(v.tamano_mb),
                     ruta: v.ruta.clone(),
                     episodios: Vec::new(),
@@ -70,6 +81,7 @@ pub fn construir_items_busqueda(
                 let mut cals = BTreeSet::new();
                 let mut fmts = BTreeSet::new();
                 let mut auds = BTreeSet::new();
+                let mut chs = BTreeSet::new();
                 let mut mb_tot = 0.0;
                 let mut eps_busqueda = Vec::with_capacity(episodios.len());
 
@@ -84,6 +96,11 @@ pub fn construir_items_busqueda(
                     for a in ep.audios.split(" / ") {
                         auds.insert(a.to_string());
                     }
+                    for c in ep.canales.split(" / ") {
+                        if c != "-" && !c.is_empty() {
+                            chs.insert(c.to_string());
+                        }
+                    }
                     mb_tot += ep.tamano_mb;
 
                     eps_busqueda.push(ItemBuscadorGlobal {
@@ -92,6 +109,7 @@ pub fn construir_items_busqueda(
                         formato: ep.extension.to_uppercase(),
                         calidad: ep_cal,
                         audios: ep.audios.clone(),
+                        canales: ep.canales.clone(),
                         tamano: formatear_tamano(ep.tamano_mb),
                         ruta: ep.ruta.clone(),
                         episodios: Vec::new(),
@@ -99,12 +117,19 @@ pub fn construir_items_busqueda(
                 }
 
                 let unidad = if es_peliculas { "pelis" } else { "episodios" };
+                let canales_str = if chs.is_empty() {
+                    "-".to_string()
+                } else {
+                    chs.into_iter().collect::<Vec<_>>().join(" / ")
+                };
+
                 items_busqueda.push(ItemBuscadorGlobal {
                     titulo: format!("📁 {}", nombre_serie),
                     detalle: format!("{} {}", episodios.len(), unidad),
                     formato: fmts.into_iter().collect::<Vec<_>>().join(" / "),
                     calidad: cals.into_iter().collect::<Vec<_>>().join(" / "),
                     audios: auds.into_iter().collect::<Vec<_>>().join(" / "),
+                    canales: canales_str,
                     tamano: formatear_tamano(mb_tot),
                     ruta: ruta_carpeta,
                     episodios: eps_busqueda,

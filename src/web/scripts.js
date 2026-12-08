@@ -1,4 +1,4 @@
-function toggleSerie(id) {
+﻿function toggleSerie(id) {
     const filaDet = document.getElementById("det_" + id);
     const btn = document.getElementById("btn_" + id);
     if (!filaDet || !btn) return;
@@ -248,3 +248,56 @@ function filtrarDesdeQuesito(tipo, valor) {
     const barra = document.querySelector(".barra-filtros");
     if (barra) barra.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+
+// === FILTRO POR CANALES Y 4º QUESITO ===
+const filtrarConCanalesPrev = filtrar;
+filtrar = function () {
+    filtrarConCanalesPrev();
+    const selCh = document.getElementById("filtroCanales");
+    const qCh = selCh ? selCh.value.toLowerCase() : "";
+    if (!qCh) return;
+
+    document.querySelectorAll("#tabla > tbody > tr.fila-principal").forEach(fila => {
+        if (fila.style.display === "none") return;
+        const grupo = fila.getAttribute("data-grupo");
+        const filaDet = document.getElementById("det_" + grupo);
+
+        if (filaDet) {
+            let algunEp = false;
+            filaDet.querySelectorAll("tbody > tr").forEach(sf => {
+                if (sf.style.display === "none") return;
+                const chList = (sf.getAttribute("data-canales") || "").split(" / ").map(s => s.trim().toLowerCase());
+                if (chList.includes(qCh)) {
+                    algunEp = true;
+                } else {
+                    sf.style.display = "none";
+                }
+            });
+            fila.style.display = algunEp ? "" : "none";
+            if (!algunEp) filaDet.style.display = "none";
+        } else {
+            const chList = (fila.getAttribute("data-canales") || "").split(" / ").map(s => s.trim().toLowerCase());
+            if (!chList.includes(qCh)) fila.style.display = "none";
+        }
+    });
+};
+
+const limpiarConCanalesPrev = limpiarFiltrosDisco;
+limpiarFiltrosDisco = function () {
+    const selCh = document.getElementById("filtroCanales");
+    if (selCh) selCh.value = "";
+    limpiarConCanalesPrev();
+};
+
+const quesitoPrevDisco = filtrarDesdeQuesito;
+filtrarDesdeQuesito = function (tipo, valor) {
+    if (tipo === "canales") {
+        const selCh = document.getElementById("filtroCanales");
+        if (selCh) selCh.value = (selCh.value === valor) ? "" : valor;
+        filtrar();
+        const barra = document.querySelector(".barra-filtros");
+        if (barra) barra.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        return;
+    }
+    quesitoPrevDisco(tipo, valor);
+};

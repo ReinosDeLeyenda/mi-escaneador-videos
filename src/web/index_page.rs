@@ -1,4 +1,4 @@
-use crate::models::{EstadisticasGraficos, ResumenDisco, VideoInfo};
+﻿use crate::models::{EstadisticasGraficos, ResumenDisco, VideoInfo};
 use crate::web::disco_page::{construir_opciones_idioma, formatear_tamano};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
@@ -46,6 +46,7 @@ pub fn generar_indice(
                 "formato": item.formato,
                 "calidad": item.calidad,
                 "audios": item.audios,
+                "canales": item.canales,
                 "tamano": item.tamano,
                 "ruta": item.ruta,
                 "episodios": item.episodios
@@ -90,6 +91,13 @@ pub fn generar_indice(
                 </select>
                 <select id="filtroGlobalAudio" class="select-filtro" onchange="buscarGlobal()">
                     {}
+                </select>
+                <select id="filtroGlobalCanales" class="select-filtro" onchange="buscarGlobal()">
+                    <option value="">🔈 Todos los canales</option>
+                    <option value="5.1">5.1</option>
+                    <option value="Stereo">Stereo</option>
+                    <option value="Mono">Mono</option>
+                    <option value="Otros">Otros</option>
                 </select>
                 <button class="btn-sec" onclick="limpiarFiltrosGlobal()">✖ Limpiar</button>
                 <button class="btn-sec" id="btnCopiarGlobal" onclick="copiarResultadosGlobales()" style="display:none;">📋 Copiar resultados</button>

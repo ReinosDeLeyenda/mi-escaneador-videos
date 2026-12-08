@@ -102,9 +102,20 @@ pub fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
 
     let q_idiomas = generar_svg_quesito("Distribución por Idioma", "idioma", &segs_idiomas);
 
+    let q_canales = generar_svg_quesito(
+        "Distribución por Canales",
+        "canales",
+        &[
+            ("5.1", stats.surround_51, "#6366f1"),
+            ("Stereo", stats.stereo, "#06b6d4"),
+            ("Mono", stats.mono, "#eab308"),
+            ("Otros", stats.otros_canales, "#94a3b8"),
+        ],
+    );
+
     format!(
-        "<div class=\"graficos-grid\">{}{}{}</div>",
-        q_calidad, q_formato, q_idiomas
+        "<div class=\"graficos-grid\">{}{}{}{}</div>",
+        q_calidad, q_formato, q_idiomas, q_canales
     )
 }
 
@@ -116,13 +127,14 @@ pub fn bloque_novedades_html(novedades: &[(&str, &VideoInfo)], es_primer_escaneo
     let mut filas = String::new();
     for (disco, v) in novedades.iter().take(60) {
         filas.push_str(&format!(
-            "<tr><td><strong>{}</strong></td><td>{}</td><td><span class=\"badge\">{}</span></td><td>{} ({})</td><td><span class=\"badge\">{}</span></td><td>{}</td><td class=\"ruta\">{}</td></tr>\n",
+            "<tr><td><strong>{}</strong></td><td>{}</td><td><span class=\"badge\">{}</span></td><td>{} ({})</td><td><span class=\"badge\">{} ({})</span></td><td>{}</td><td class=\"ruta\">{}</td></tr>\n",
             encode_text(disco),
             encode_text(&v.nombre),
             encode_text(&v.extension.to_uppercase()),
             encode_text(&v.resolucion),
             etiqueta_calidad(v.ancho, v.alto),
             encode_text(&v.audios),
+            encode_text(&v.canales),
             formatear_tamano(v.tamano_mb),
             encode_text(&v.ruta)
         ));

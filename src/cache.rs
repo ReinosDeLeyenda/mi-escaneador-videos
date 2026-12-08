@@ -16,6 +16,8 @@ pub struct EntradaCache {
     pub alto: u64,
     #[serde(default)]
     pub audios: String,
+    #[serde(default)]
+    pub canales: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]

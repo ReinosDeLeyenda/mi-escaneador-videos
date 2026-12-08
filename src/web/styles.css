@@ -1,4 +1,4 @@
-body {
+﻿body {
     font-family: 'Segoe UI', system-ui, sans-serif;
     margin: 2rem;
     background: #f8fafc;
@@ -818,3 +818,5 @@ body.dark-mode .novedades-tabla-wrap td {
 body.dark-mode .quesito-clicable:hover {
     background: #1e293b;
 }
+
+.graficos-grid { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)) !important; }

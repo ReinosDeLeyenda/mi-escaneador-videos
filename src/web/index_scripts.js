@@ -1,4 +1,4 @@
-window.ULTIMOS_RESULTADOS = [];
+﻿window.ULTIMOS_RESULTADOS = [];
 
 function escaparHtml(str) {
     return String(str).replace(/[&<>"']/g, m => ({
@@ -208,3 +208,59 @@ function filtrarDesdeQuesito(tipo, valor) {
     const box = document.querySelector(".buscador-global-box");
     if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+
+// === FILTRO GLOBAL POR CANALES Y 4º QUESITO ===
+const cumplePrevGlobal = cumpleFiltroItem;
+cumpleFiltroItem = function (item, q, qCal, qAud) {
+    if (!cumplePrevGlobal(item, q, qCal, qAud)) return false;
+    const selCh = document.getElementById("filtroGlobalCanales");
+    const qCh = selCh ? selCh.value.toLowerCase() : "";
+    if (qCh !== "") {
+        const chList = (item.canales || "").split(" / ").map(s => s.trim().toLowerCase());
+        if (!chList.includes(qCh)) return false;
+    }
+    return true;
+};
+
+const buscarPrevGlobal = buscarGlobal;
+buscarGlobal = function () {
+    const q = document.getElementById("buscadorGlobal").value.trim().toLowerCase();
+    const qCal = document.getElementById("filtroGlobalCalidad").value.toLowerCase();
+    const qAud = document.getElementById("filtroGlobalAudio").value.toLowerCase();
+    const selCh = document.getElementById("filtroGlobalCanales");
+    const qCh = selCh ? selCh.value.toLowerCase() : "";
+
+    if (q.length < 2 && qCal === "" && qAud === "" && qCh === "") {
+        buscarPrevGlobal();
+        return;
+    }
+    // Forzar activación si solo se eligió canal
+    if (q.length < 2 && qCal === "" && qAud === "" && qCh !== "") {
+        const origVal = document.getElementById("filtroGlobalCalidad").value;
+        document.getElementById("filtroGlobalCalidad").value = " ";
+        buscarPrevGlobal();
+        document.getElementById("filtroGlobalCalidad").value = origVal;
+        return;
+    }
+    buscarPrevGlobal();
+};
+
+const limpiarPrevGlobal = limpiarFiltrosGlobal;
+limpiarFiltrosGlobal = function () {
+    const selCh = document.getElementById("filtroGlobalCanales");
+    if (selCh) selCh.value = "";
+    limpiarPrevGlobal();
+};
+
+const quesitoPrevGlobal = filtrarDesdeQuesito;
+filtrarDesdeQuesito = function (tipo, valor) {
+    if (tipo === "canales") {
+        const selCh = document.getElementById("filtroGlobalCanales");
+        if (selCh) selCh.value = (selCh.value === valor) ? "" : valor;
+        buscarGlobal();
+        const box = document.querySelector(".buscador-global-box");
+        if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        return;
+    }
+    quesitoPrevGlobal(tipo, valor);
+};

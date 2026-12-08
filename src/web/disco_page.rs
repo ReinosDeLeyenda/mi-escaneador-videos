@@ -1,4 +1,4 @@
-use crate::models::{ResumenDisco, VideoInfo};
+﻿use crate::models::{ResumenDisco, VideoInfo};
 use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
@@ -99,7 +99,7 @@ pub fn generar_html_disco(
     };
 
     cabecera_html.push_str(&format!(
-        "<div class=\"controles-tabla barra-filtros\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por título, serie o ruta...\"><select id=\"filtroCalidad\" class=\"select-filtro\" onchange=\"filtrar()\"><option value=\"\">🎬 Todas las calidades</option><option value=\"UHD (4K)\">UHD (4K)</option><option value=\"FHD (1080p)\">FHD (1080p)</option><option value=\"HD (720p)\">HD (720p)</option><option value=\"SD / Otras\">SD / Otras</option></select><select id=\"filtroAudio\" class=\"select-filtro\" onchange=\"filtrar()\">{}</select><button class=\"btn-sec\" onclick=\"limpiarFiltrosDisco()\">✖ Limpiar</button><button class=\"btn-sec\" id=\"btnCopiarDisco\" onclick=\"copiarResultadosDisco()\">📋 Copiar</button>{}</div>",
+        "<div class=\"controles-tabla barra-filtros\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por título, serie o ruta...\"><select id=\"filtroCalidad\" class=\"select-filtro\" onchange=\"filtrar()\"><option value=\"\">🎬 Todas las calidades</option><option value=\"UHD (4K)\">UHD (4K)</option><option value=\"FHD (1080p)\">FHD (1080p)</option><option value=\"HD (720p)\">HD (720p)</option><option value=\"SD / Otras\">SD / Otras</option></select><select id=\"filtroAudio\" class=\"select-filtro\" onchange=\"filtrar()\">{}</select><select id=\"filtroCanales\" class=\"select-filtro\" onchange=\"filtrar()\"><option value=\"\">🔈 Todos los canales</option><option value=\"5.1\">5.1</option><option value=\"Stereo\">Stereo</option><option value=\"Mono\">Mono</option><option value=\"Otros\">Otros</option></select><button class=\"btn-sec\" onclick=\"limpiarFiltrosDisco()\">✖ Limpiar</button><button class=\"btn-sec\" id=\"btnCopiarDisco\" onclick=\"copiarResultadosDisco()\">📋 Copiar</button>{}</div>",
         construir_opciones_idioma(&idiomas_disco),
         botones_series
     ));
@@ -127,10 +127,11 @@ pub fn generar_html_disco(
                 let cal = etiqueta_calidad(v.ancho, v.alto);
 
                 filas_tabla.push_str(&format!(
-                    "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\" data-calidad=\"{}\" data-audio=\"{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\" data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span> <small style=\"color:#64748b;\">({})</small></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
                     idx_grupo,
                     encode_text(cal),
                     encode_text(&v.audios),
+                    encode_text(&v.canales),
                     encode_text(&v.nombre),
                     badge_nuevo,
                     encode_text(&v.extension.to_uppercase()),
@@ -138,7 +139,9 @@ pub fn generar_html_disco(
                     encode_text(&v.resolucion),
                     cal,
                     encode_text(&v.audios),
+                    encode_text(&v.canales),
                     v.tamano_mb,
+                    encode_text(&v.canales),
                     formatear_tamano(v.tamano_mb),
                     encode_text(&v.ruta)
                 ));
@@ -152,6 +155,7 @@ pub fn generar_html_disco(
                 let mut calidades_set: BTreeSet<&str> = BTreeSet::new();
                 let mut formatos_set: BTreeSet<String> = BTreeSet::new();
                 let mut audios_set: BTreeSet<String> = BTreeSet::new();
+                let mut canales_set: BTreeSet<String> = BTreeSet::new();
                 let mut total_mb_serie = 0.0_f64;
                 let mut max_pixeles = 0_u64;
                 let mut tiene_nuevos = false;
@@ -161,6 +165,9 @@ pub fn generar_html_disco(
                     formatos_set.insert(ep.extension.to_uppercase());
                     for a in ep.audios.split(" / ") {
                         audios_set.insert(a.to_string());
+                    }
+                    for c in ep.canales.split(" / ") {
+                        if c != "-" && !c.is_empty() { canales_set.insert(c.to_string()); }
                     }
                     total_mb_serie += ep.tamano_mb;
                     if ep.pixeles_totales > max_pixeles {
@@ -174,6 +181,7 @@ pub fn generar_html_disco(
                 let calidades_texto = calidades_set.into_iter().collect::<Vec<_>>().join(" / ");
                 let formatos_texto = formatos_set.into_iter().collect::<Vec<_>>().join(" / ");
                 let audios_texto = audios_set.into_iter().collect::<Vec<_>>().join(" / ");
+                let canales_texto = canales_set.into_iter().collect::<Vec<_>>().join(" / ");
                 let badge_nuevo = if tiene_nuevos {
                     "<span class=\"badge-nuevo\">NUEVOS</span>"
                 } else {
@@ -183,7 +191,7 @@ pub fn generar_html_disco(
                 let unidad_item = if resumen.es_peliculas { "pelis" } else { "eps." };
 
                 filas_tabla.push_str(&format!(
-                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} {}</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} {}</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span> <small style=\"color:#64748b;\">({})</small></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
                     id_det,
                     encode_text(&calidades_texto),
                     encode_text(&audios_texto),
@@ -215,7 +223,7 @@ pub fn generar_html_disco(
                     };
                     let ep_cal = etiqueta_calidad(ep.ancho, ep.alto);
                     filas_tabla.push_str(&format!(
-                        "<tr data-calidad=\"{}\" data-audio=\"{}\"><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{}</td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
+                        "<tr data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\"><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{} <small style=\"color:#64748b;\">({})</small></td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
                         encode_text(ep_cal),
                         encode_text(&ep.audios),
                         encode_text(&ep.nombre),
