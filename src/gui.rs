@@ -1,4 +1,5 @@
 use crate::config::ConfiguracionApp;
+use crate::ftp_sync::{ejecutar_subida_ftp, EstadoFtp};
 use crate::models::{EstadoCompartido, ObjetivoEscaneo, ProgresoObjetivo};
 use crate::scanner::ejecutar_escaneo;
 use crate::tree::{EstadoCheck, NodoDirectorio};
@@ -13,7 +14,13 @@ pub struct VideoScannerApp {
     nodos_discos: Vec<NodoDirectorio>,
     minimo_videos: usize,
     modo_php: bool,
+    mostrar_panel_ftp: bool,
+    ftp_host: String,
+    ftp_usuario: String,
+    ftp_clave: String,
+    ftp_carpeta: String,
     estado: Arc<Mutex<EstadoCompartido>>,
+    estado_ftp: Arc<Mutex<EstadoFtp>>,
 }
 
 fn sanitizar_id(texto: &str) -> String {
@@ -36,17 +43,33 @@ impl VideoScannerApp {
             .as_ref()
             .map(|c| c.modo_hosting_php)
             .unwrap_or(false);
+        let (ftp_host, ftp_usuario, ftp_clave, ftp_carpeta) = if let Some(cfg) = &config_guardada {
+            (
+                cfg.ftp_host.clone(),
+                cfg.ftp_usuario.clone(),
+                cfg.ftp_clave.clone(),
+                cfg.ftp_carpeta.clone(),
+            )
+        } else {
+            (String::new(), String::new(), String::new(), String::new())
+        };
 
         Self {
             nodos_discos: Self::cargar_discos(config_guardada.as_ref()),
             minimo_videos: minimo,
             modo_php,
+            mostrar_panel_ftp: false,
+            ftp_host,
+            ftp_usuario,
+            ftp_clave,
+            ftp_carpeta,
             estado: Arc::new(Mutex::new(EstadoCompartido {
                 en_ejecucion: false,
                 progresos: Vec::new(),
                 mensaje_final: None,
                 indice_generado: false,
             })),
+            estado_ftp: Arc::new(Mutex::new(EstadoFtp::default())),
         }
     }
 
@@ -143,6 +166,10 @@ impl VideoScannerApp {
             etiquetas_personalizadas,
             discos_peliculas,
             modo_hosting_php: self.modo_php,
+            ftp_host: self.ftp_host.clone(),
+            ftp_usuario: self.ftp_usuario.clone(),
+            ftp_clave: self.ftp_clave.clone(),
+            ftp_carpeta: self.ftp_carpeta.clone(),
         };
         cfg.guardar();
     }
@@ -190,13 +217,15 @@ impl eframe::App for VideoScannerApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let en_ejecucion = self.estado.lock().unwrap().en_ejecucion;
+        let subiendo_ftp = self.estado_ftp.lock().unwrap().subiendo;
+        let ocupado = en_ejecucion || subiendo_ftp;
 
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("Escaneador de Vídeos (AVI / MP4 / MKV / OGM)");
             ui.add_space(6.0);
 
             ui.horizontal_wrapped(|ui| {
-                ui.add_enabled_ui(!en_ejecucion, |ui| {
+                ui.add_enabled_ui(!ocupado, |ui| {
                     if ui.button("🔄 Actualizar discos").clicked() {
                         self.guardar_seleccion_actual();
                         let cfg = ConfiguracionApp::cargar();
@@ -235,8 +264,49 @@ impl eframe::App for VideoScannerApp {
                     {
                         self.modo_php = !self.modo_php;
                     }
+
+                    if ui.button("⚙ Datos FTP").clicked() {
+                        self.mostrar_panel_ftp = !self.mostrar_panel_ftp;
+                    }
                 });
             });
+
+            if self.mostrar_panel_ftp {
+                ui.add_space(6.0);
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("Configuración de subida FTP:").strong());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Host:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.ftp_host)
+                                .hint_text("ftpupload.net")
+                                .desired_width(140.0),
+                        );
+                        ui.label("Usuario:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.ftp_usuario)
+                                .hint_text("epiz_12345")
+                                .desired_width(110.0),
+                        );
+                        ui.label("Clave:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.ftp_clave)
+                                .password(true)
+                                .desired_width(100.0),
+                        );
+                        ui.label("Carpeta:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.ftp_carpeta)
+                                .hint_text("htdocs")
+                                .desired_width(90.0),
+                        );
+                        if ui.button("💾 Guardar").clicked() {
+                            self.guardar_seleccion_actual();
+                            self.mostrar_panel_ftp = false;
+                        }
+                    });
+                });
+            }
 
             ui.add_space(8.0);
             ui.separator();
@@ -251,9 +321,9 @@ impl eframe::App for VideoScannerApp {
             let tiene_progresos = !self.estado.lock().unwrap().progresos.is_empty();
             let alto_disponible = ui.available_height();
             let alto_arbol = if tiene_progresos {
-                (alto_disponible * 0.45).max(140.0)
+                (alto_disponible * 0.42).max(130.0)
             } else {
-                (alto_disponible - 95.0).max(180.0)
+                (alto_disponible - 110.0).max(170.0)
             };
 
             egui::ScrollArea::vertical()
@@ -261,22 +331,21 @@ impl eframe::App for VideoScannerApp {
                 .max_height(alto_arbol)
                 .show(ui, |ui| {
                     for nodo in &mut self.nodos_discos {
-                        nodo.renderizar(ui, !en_ejecucion, true);
+                        nodo.renderizar(ui, !ocupado, true);
                     }
                 });
 
             ui.add_space(10.0);
-
             let seleccionados = self.obtener_objetivos_seleccionados();
 
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(!en_ejecucion && !seleccionados.is_empty(), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(!ocupado && !seleccionados.is_empty(), |ui| {
                     let btn = egui::Button::new(
                         egui::RichText::new("▶ Iniciar Escaneo")
                             .size(15.0)
                             .strong(),
                     )
-                    .min_size(egui::vec2(160.0, 34.0));
+                    .min_size(egui::vec2(155.0, 34.0));
 
                     if ui.add(btn).clicked() {
                         self.guardar_seleccion_actual();
@@ -317,6 +386,44 @@ impl eframe::App for VideoScannerApp {
                     }
                 });
 
+                let ftp_configurado =
+                    !self.ftp_host.trim().is_empty() && !self.ftp_usuario.trim().is_empty();
+                ui.add_enabled_ui(!ocupado, |ui| {
+                    let btn_ftp = egui::Button::new(
+                        egui::RichText::new("☁ Subir por FTP")
+                            .size(14.5)
+                            .strong(),
+                    )
+                    .min_size(egui::vec2(145.0, 34.0));
+
+                    if ui.add(btn_ftp).clicked() {
+                        if !ftp_configurado {
+                            self.mostrar_panel_ftp = true;
+                        } else {
+                            self.guardar_seleccion_actual();
+                            let estado_ftp_clon = Arc::clone(&self.estado_ftp);
+                            let ctx_clon = ctx.clone();
+                            let host = self.ftp_host.clone();
+                            let user = self.ftp_usuario.clone();
+                            let pass = self.ftp_clave.clone();
+                            let dir = self.ftp_carpeta.clone();
+                            let modo_php = self.modo_php;
+
+                            thread::spawn(move || {
+                                ejecutar_subida_ftp(
+                                    host,
+                                    user,
+                                    pass,
+                                    dir,
+                                    modo_php,
+                                    estado_ftp_clon,
+                                    ctx_clon,
+                                );
+                            });
+                        }
+                    }
+                });
+
                 if !Path::new("ffprobe.exe").exists() {
                     ui.label(
                         egui::RichText::new("⚠ No se detecta ffprobe.exe en esta carpeta")
@@ -325,7 +432,19 @@ impl eframe::App for VideoScannerApp {
                 }
             });
 
-            ui.add_space(10.0);
+            let st_ftp = self.estado_ftp.lock().unwrap().clone();
+            if st_ftp.subiendo || !st_ftp.mensaje.is_empty() {
+                ui.add_space(6.0);
+                ui.group(|ui| {
+                    if st_ftp.subiendo && st_ftp.total > 0 {
+                        let frac = st_ftp.actual as f32 / st_ftp.total as f32;
+                        ui.add(egui::ProgressBar::new(frac).show_percentage());
+                    }
+                    ui.label(egui::RichText::new(&st_ftp.mensaje).strong());
+                });
+            }
+
+            ui.add_space(8.0);
             ui.separator();
 
             let st = self.estado.lock().unwrap();
@@ -334,7 +453,7 @@ impl eframe::App for VideoScannerApp {
                 ui.add_space(4.0);
 
                 let reserva_banner = if st.mensaje_final.is_some() { 45.0 } else { 10.0 };
-                let alto_progreso = (ui.available_height() - reserva_banner).max(120.0);
+                let alto_progreso = (ui.available_height() - reserva_banner).max(110.0);
 
                 egui::ScrollArea::vertical()
                     .id_salt("lista_progresos")

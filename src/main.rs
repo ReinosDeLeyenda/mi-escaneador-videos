@@ -2,6 +2,7 @@
 
 mod cache;
 mod config;
+mod ftp_sync;
 mod gui;
 mod icon;
 mod lang_detector;

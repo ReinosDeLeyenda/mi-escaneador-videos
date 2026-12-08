@@ -18,6 +18,14 @@ pub struct ConfiguracionApp {
     pub discos_peliculas: HashSet<String>,
     #[serde(default)]
     pub modo_hosting_php: bool,
+    #[serde(default)]
+    pub ftp_host: String,
+    #[serde(default)]
+    pub ftp_usuario: String,
+    #[serde(default)]
+    pub ftp_clave: String,
+    #[serde(default)]
+    pub ftp_carpeta: String,
 }
 
 impl ConfiguracionApp {
