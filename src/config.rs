@@ -16,6 +16,8 @@ pub struct ConfiguracionApp {
     pub etiquetas_personalizadas: HashMap<String, String>,
     #[serde(default)]
     pub discos_peliculas: HashSet<String>,
+    #[serde(default)]
+    pub modo_hosting_php: bool,
 }
 
 impl ConfiguracionApp {

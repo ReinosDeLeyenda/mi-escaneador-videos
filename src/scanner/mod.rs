@@ -59,10 +59,15 @@ pub fn es_video_valido(path: &Path) -> bool {
 pub fn ejecutar_escaneo(
     objetivos: Vec<ObjetivoEscaneo>,
     minimo_videos: usize,
+    modo_php: bool,
     estado: Arc<Mutex<EstadoCompartido>>,
     ctx: egui::Context,
 ) {
-    let archivo_indice = "index_videos.html";
+    let archivo_indice = if modo_php {
+        "index.php"
+    } else {
+        "index_videos.html"
+    };
     let mut historial = crate::config::cargar_historial_discos();
 
     for item in historial.values_mut() {
@@ -251,7 +256,6 @@ pub fn ejecutar_escaneo(
                 }
             })
             .collect();
-
         let lista_nuevos = nuevas_entradas.into_inner().unwrap();
         let num_nuevos = lista_nuevos.len();
         if num_nuevos > 0 {
@@ -264,7 +268,8 @@ pub fn ejecutar_escaneo(
         let num_cacheados = desde_cache.load(Ordering::Relaxed);
         let tamano_total_mb: f64 = videos_encontrados.iter().map(|v| v.tamano_mb).sum();
         let stats = calcular_estadisticas(&videos_encontrados);
-        let archivo_html = format!("reporte_{}.html", obj.id_limpio);
+        let ext_salida = if modo_php { "php" } else { "html" };
+        let archivo_html = format!("reporte_{}.{}", obj.id_limpio, ext_salida);
 
         let novedades: Vec<VideoInfo> = if cache_estaba_vacia {
             Vec::new()
@@ -294,17 +299,18 @@ pub fn ejecutar_escaneo(
             es_peliculas: obj.es_peliculas,
         };
 
-        let estado_final = match generar_html_disco(&resumen, &videos_encontrados, archivo_indice) {
-            Ok(_) => {
-                algun_escaneo_exitoso = true;
-                historial.insert(obj.id_limpio.clone(), resumen.clone());
-                format!(
-                    "Completado: {} vídeos ({} de caché, {} nuevos) -> {}",
-                    resumen.total_videos, num_cacheados, num_nuevos, archivo_html
-                )
-            }
-            Err(e) => format!("Error al guardar HTML: {}", e),
-        };
+        let estado_final =
+            match generar_html_disco(&resumen, &videos_encontrados, archivo_indice, modo_php) {
+                Ok(_) => {
+                    algun_escaneo_exitoso = true;
+                    historial.insert(obj.id_limpio.clone(), resumen.clone());
+                    format!(
+                        "Completado: {} vídeos ({} de caché, {} nuevos) -> {}",
+                        resumen.total_videos, num_cacheados, num_nuevos, archivo_html
+                    )
+                }
+                Err(e) => format!("Error al guardar reporte: {}", e),
+            };
 
         {
             let mut st = estado.lock().unwrap();
@@ -339,7 +345,7 @@ pub fn ejecutar_escaneo(
         );
         st.indice_generado = false;
     } else {
-        match generar_indice(&todos_los_discos, archivo_indice) {
+        match generar_indice(&todos_los_discos, archivo_indice, modo_php) {
             Ok(_) => {
                 st.mensaje_final = Some(format!(
                     "¡Proceso finalizado! Índice maestro guardado en '{}'.",

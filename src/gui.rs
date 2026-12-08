@@ -12,6 +12,7 @@ use sysinfo::Disks;
 pub struct VideoScannerApp {
     nodos_discos: Vec<NodoDirectorio>,
     minimo_videos: usize,
+    modo_php: bool,
     estado: Arc<Mutex<EstadoCompartido>>,
 }
 
@@ -31,10 +32,15 @@ impl VideoScannerApp {
             .as_ref()
             .map(|c| c.minimo_videos)
             .unwrap_or(10);
+        let modo_php = config_guardada
+            .as_ref()
+            .map(|c| c.modo_hosting_php)
+            .unwrap_or(false);
 
         Self {
             nodos_discos: Self::cargar_discos(config_guardada.as_ref()),
             minimo_videos: minimo,
+            modo_php,
             estado: Arc::new(Mutex::new(EstadoCompartido {
                 en_ejecucion: false,
                 progresos: Vec::new(),
@@ -136,6 +142,7 @@ impl VideoScannerApp {
             carpetas_excluidas,
             etiquetas_personalizadas,
             discos_peliculas,
+            modo_hosting_php: self.modo_php,
         };
         cfg.guardar();
     }
@@ -188,7 +195,7 @@ impl eframe::App for VideoScannerApp {
             ui.heading("Escaneador de Vídeos (AVI / MP4 / MKV / OGM)");
             ui.add_space(6.0);
 
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!en_ejecucion, |ui| {
                     if ui.button("🔄 Actualizar discos").clicked() {
                         self.guardar_seleccion_actual();
@@ -212,8 +219,22 @@ impl eframe::App for VideoScannerApp {
                     }
 
                     ui.separator();
-                    ui.label("Mínimo de vídeos:");
+                    ui.label("Mín. vídeos:");
                     ui.add(egui::DragValue::new(&mut self.minimo_videos).range(1..=1000));
+
+                    ui.separator();
+                    let texto_salida = if self.modo_php {
+                        "🐘 Salida: PHP + TXT + JS"
+                    } else {
+                        "🌐 Salida: HTML + JS"
+                    };
+                    if ui
+                        .button(texto_salida)
+                        .on_hover_text("Alterna entre HTML+JS normal y PHP+TXT+JS (para hostings que limitan archivos HTML/PHP a 1 MB)")
+                        .clicked()
+                    {
+                        self.modo_php = !self.modo_php;
+                    }
                 });
             });
 
@@ -282,9 +303,16 @@ impl eframe::App for VideoScannerApp {
                         let estado_clon = Arc::clone(&self.estado);
                         let ctx_clon = ctx.clone();
                         let min_vid = self.minimo_videos;
+                        let modo_php = self.modo_php;
 
                         thread::spawn(move || {
-                            ejecutar_escaneo(seleccionados, min_vid, estado_clon, ctx_clon);
+                            ejecutar_escaneo(
+                                seleccionados,
+                                min_vid,
+                                modo_php,
+                                estado_clon,
+                                ctx_clon,
+                            );
                         });
                     }
                 });
@@ -354,9 +382,14 @@ impl eframe::App for VideoScannerApp {
                             .color(egui::Color32::from_rgb(22, 101, 52)),
                     );
                     if st.indice_generado {
-                        if ui.button("🌐 Abrir Índice HTML").clicked() {
+                        let archivo_abrir = if self.modo_php {
+                            "index.php"
+                        } else {
+                            "index_videos.html"
+                        };
+                        if ui.button("🌐 Abrir Índice").clicked() {
                             let _ = std::process::Command::new("cmd")
-                                .args(["/C", "start", "", "index_videos.html"])
+                                .args(["/C", "start", "", archivo_abrir])
                                 .spawn();
                         }
                     }

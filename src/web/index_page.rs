@@ -9,7 +9,11 @@ use std::io;
 const CSS: &str = include_str!("styles.css");
 const INDEX_JS: &str = include_str!("index_scripts.js");
 
-pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::Result<()> {
+pub fn generar_indice(
+    resumenes: &[ResumenDisco],
+    archivo_indice: &str,
+    modo_php: bool,
+) -> io::Result<()> {
     let total_global_videos: usize = resumenes.iter().map(|r| r.total_videos).sum();
     let total_global_mb: f64 = resumenes.iter().map(|r| r.tamano_total_mb).sum();
     let es_primer_global = resumenes.iter().all(|r| r.es_primer_escaneo);
@@ -25,6 +29,9 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
             novedades_globales.push((r.letra_limpia.as_str(), nov));
         }
 
+        let ext_rep = if modo_php { "php" } else { "html" };
+        let enlace_reporte = format!("reporte_{}.{}", r.id_disco, ext_rep);
+
         let mut catalogo_disco = Vec::with_capacity(r.items_busqueda.len());
         for item in &r.items_busqueda {
             for a in item.audios.split(" / ") {
@@ -32,7 +39,7 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
             }
             catalogo_disco.push(serde_json::json!({
                 "disco": r.letra_limpia,
-                "archivo": r.archivo_html,
+                "archivo": enlace_reporte,
                 "conectado": r.conectado,
                 "titulo": item.titulo,
                 "detalle": item.detalle,
@@ -115,6 +122,7 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
     ));
     html.push_str("<div class=\"grid\">\n");
 
+    let ext_rep = if modo_php { "php" } else { "html" };
     for r in resumenes {
         let etiqueta_texto = if r.etiqueta.is_empty() {
             "Sin etiqueta".to_string()
@@ -136,9 +144,11 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
             String::new()
         };
 
+        let enlace_reporte = format!("reporte_{}.{}", r.id_disco, ext_rep);
+
         html.push_str(&format!(
             "<a href=\"{}\" class=\"{}\"><div class=\"disco-titulo\">{}{}</div><div class=\"disco-etiqueta\">{}</div><div class=\"disco-datos\"><span><strong>{}</strong> vídeos</span><span><strong>{}</strong></span></div></a>\n",
-            encode_text(&r.archivo_html),
+            encode_text(&enlace_reporte),
             clase_card,
             encode_text(&r.letra_limpia),
             badge_estado,

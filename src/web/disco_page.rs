@@ -35,6 +35,7 @@ pub fn generar_html_disco(
     resumen: &ResumenDisco,
     videos: &[VideoInfo],
     archivo_indice: &str,
+    modo_php: bool,
 ) -> io::Result<()> {
     let elementos = agrupar_videos(videos, resumen.es_peliculas);
     let mut idiomas_disco: BTreeSet<String> = BTreeSet::new();
@@ -50,7 +51,7 @@ pub fn generar_html_disco(
         format!(" ({})", encode_text(&resumen.etiqueta))
     };
 
-    let mut html = format!(
+    let mut cabecera_html = format!(
         "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\"><title>Vídeos en {}</title><style>{}</style></head><body>",
         encode_text(&resumen.letra_limpia),
         CSS
@@ -70,7 +71,7 @@ pub fn generar_html_disco(
         )
     };
 
-    html.push_str(&format!(
+    cabecera_html.push_str(&format!(
         "<div class=\"top-bar\"><div><h1>{}{}</h1><div class=\"stats\">{} | Espacio total: <strong>{}</strong></div></div><div style=\"display:flex;gap:0.6rem;align-items:center;\"><button id=\"btnTema\" class=\"btn-tema\" onclick=\"toggleTema()\">🌙 Modo Oscuro</button><a href=\"{}\" class=\"btn-volver\">← Volver al Índice</a></div></div>",
         encode_text(&resumen.letra_limpia),
         titulo_etiqueta,
@@ -79,14 +80,14 @@ pub fn generar_html_disco(
         encode_text(archivo_indice)
     ));
 
-    html.push_str(&bloque_quesitos_html(&resumen.stats));
+    cabecera_html.push_str(&bloque_quesitos_html(&resumen.stats));
 
     let novedades_disco: Vec<(&str, &VideoInfo)> = resumen
         .novedades
         .iter()
         .map(|v| (resumen.letra_limpia.as_str(), v))
         .collect();
-    html.push_str(&bloque_novedades_html(
+    cabecera_html.push_str(&bloque_novedades_html(
         &novedades_disco,
         resumen.es_primer_escaneo,
     ));
@@ -97,7 +98,7 @@ pub fn generar_html_disco(
         "<button class=\"btn-sec\" onclick=\"toggleTodasSeries(true)\">+ Expandir</button><button class=\"btn-sec\" onclick=\"toggleTodasSeries(false)\">- Contraer</button>"
     };
 
-    html.push_str(&format!(
+    cabecera_html.push_str(&format!(
         "<div class=\"controles-tabla barra-filtros\"><input type=\"text\" id=\"buscador\" onkeyup=\"filtrar()\" placeholder=\"Filtrar por título, serie o ruta...\"><select id=\"filtroCalidad\" class=\"select-filtro\" onchange=\"filtrar()\"><option value=\"\">🎬 Todas las calidades</option><option value=\"UHD (4K)\">UHD (4K)</option><option value=\"FHD (1080p)\">FHD (1080p)</option><option value=\"HD (720p)\">HD (720p)</option><option value=\"SD / Otras\">SD / Otras</option></select><select id=\"filtroAudio\" class=\"select-filtro\" onchange=\"filtrar()\">{}</select><button class=\"btn-sec\" onclick=\"limpiarFiltrosDisco()\">✖ Limpiar</button><button class=\"btn-sec\" id=\"btnCopiarDisco\" onclick=\"copiarResultadosDisco()\">📋 Copiar</button>{}</div>",
         construir_opciones_idioma(&idiomas_disco),
         botones_series
@@ -109,10 +110,11 @@ pub fn generar_html_disco(
         "Serie / Título"
     };
 
-    html.push_str(&format!(
+    cabecera_html.push_str(&format!(
         "<table id=\"tabla\"><thead><tr><th onclick=\"ordenarTabla(0, 'texto')\">{}</th><th onclick=\"ordenarTabla(1, 'texto')\">Formato</th><th onclick=\"ordenarTabla(2, 'numero')\">Calidad / Resolución</th><th onclick=\"ordenarTabla(3, 'texto')\">Audio</th><th onclick=\"ordenarTabla(4, 'numero')\">Tamaño Total</th><th onclick=\"ordenarTabla(5, 'texto')\">Ruta</th></tr></thead><tbody>",
         col_titulo
     ));
+    let mut filas_tabla = String::new();
 
     for (idx_grupo, elem) in elementos.iter().enumerate() {
         match elem {
@@ -124,7 +126,7 @@ pub fn generar_html_disco(
                 };
                 let cal = etiqueta_calidad(v.ancho, v.alto);
 
-                html.push_str(&format!(
+                filas_tabla.push_str(&format!(
                     "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\" data-calidad=\"{}\" data-audio=\"{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
                     idx_grupo,
                     encode_text(cal),
@@ -180,7 +182,7 @@ pub fn generar_html_disco(
 
                 let unidad_item = if resumen.es_peliculas { "pelis" } else { "eps." };
 
-                html.push_str(&format!(
+                filas_tabla.push_str(&format!(
                     "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} {}</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
                     id_det,
                     encode_text(&calidades_texto),
@@ -200,7 +202,7 @@ pub fn generar_html_disco(
                     encode_text(ruta_carpeta)
                 ));
 
-                html.push_str(&format!(
+                filas_tabla.push_str(&format!(
                     "<tr class=\"fila-detalles\" id=\"det_{}\" style=\"display: none;\"><td colspan=\"6\"><table class=\"subtabla-eps\"><thead><tr><th>Título</th><th>Formato</th><th>Resolución</th><th>Audio</th><th>Tamaño</th><th>Ruta Completa</th></tr></thead><tbody>",
                     id_det
                 ));
@@ -212,7 +214,7 @@ pub fn generar_html_disco(
                         ""
                     };
                     let ep_cal = etiqueta_calidad(ep.ancho, ep.alto);
-                    html.push_str(&format!(
+                    filas_tabla.push_str(&format!(
                         "<tr data-calidad=\"{}\" data-audio=\"{}\"><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{}</td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
                         encode_text(ep_cal),
                         encode_text(&ep.audios),
@@ -227,12 +229,27 @@ pub fn generar_html_disco(
                     ));
                 }
 
-                html.push_str("</tbody></table></td></tr>\n");
+                filas_tabla.push_str("</tbody></table></td></tr>\n");
             }
         }
     }
 
-    html.push_str(&format!("</tbody></table><script>{}</script></body></html>", JS));
-    fs::write(&resumen.archivo_html, html)?;
+    let pie_html = format!("</tbody></table><script>{}</script></body></html>", JS);
+
+    if modo_php {
+        // En modo hosting capado: guardamos las filas pesadas en .txt y el contenedor ligero en .php
+        let archivo_txt = format!("reporte_{}.txt", resumen.id_disco);
+        fs::write(&archivo_txt, &filas_tabla)?;
+
+        let php_envoltorio = format!(
+            "{}\n<?php if (file_exists('{}')) {{ readfile('{}'); }} ?>\n{}",
+            cabecera_html, archivo_txt, archivo_txt, pie_html
+        );
+        fs::write(&resumen.archivo_html, php_envoltorio)?;
+    } else {
+        let html_completo = format!("{}{}{}", cabecera_html, filas_tabla, pie_html);
+        fs::write(&resumen.archivo_html, html_completo)?;
+    }
+
     Ok(())
 }
