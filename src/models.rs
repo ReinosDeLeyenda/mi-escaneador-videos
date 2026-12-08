@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -12,6 +12,8 @@ pub struct EstadisticasGraficos {
     pub mp4: usize,
     pub avi: usize,
     pub otros_formatos: usize,
+    #[serde(default)]
+    pub idiomas: BTreeMap<String, usize>,
 }
 
 impl EstadisticasGraficos {
@@ -24,6 +26,9 @@ impl EstadisticasGraficos {
         self.mp4 += otra.mp4;
         self.avi += otra.avi;
         self.otros_formatos += otra.otros_formatos;
+        for (lang, count) in &otra.idiomas {
+            *self.idiomas.entry(lang.clone()).or_insert(0) += count;
+        }
     }
 }
 

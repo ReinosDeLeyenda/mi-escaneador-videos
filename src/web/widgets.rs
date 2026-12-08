@@ -1,105 +1,132 @@
 use crate::models::{EstadisticasGraficos, VideoInfo};
+use crate::web::disco_page::formatear_tamano;
+use crate::web::grouper::etiqueta_calidad;
 use html_escape::encode_text;
 
-fn construir_quesito_svg(titulo: &str, segmentos: &[(&str, usize, &str)]) -> String {
+pub fn generar_svg_quesito(titulo: &str, segmentos: &[(&str, usize, &str)]) -> String {
     let total: usize = segmentos.iter().map(|s| s.1).sum();
+    if total == 0 {
+        return String::new();
+    }
+
     let radio = 36.0_f64;
     let circunferencia = 2.0 * std::f64::consts::PI * radio;
-
-    let mut svg_circulos = String::new();
-    let mut leyenda_html = String::new();
     let mut acumulado = 0.0_f64;
+    let mut circulos_svg = String::new();
+    let mut leyenda_html = String::new();
 
-    if total == 0 {
-        svg_circulos.push_str(&format!(
-            "<circle r=\"{}\" cx=\"50\" cy=\"50\" fill=\"transparent\" stroke=\"#e2e8f0\" stroke-width=\"16\" />",
-            radio
-        ));
-    } else {
-        for (etiqueta, valor, color) in segmentos {
-            let porcentaje = (*valor as f64 / total as f64) * 100.0;
-            if *valor > 0 {
-                let longitud = (*valor as f64 / total as f64) * circunferencia;
-                let offset = -acumulado;
-                svg_circulos.push_str(&format!(
-                    "<circle r=\"{:.2}\" cx=\"50\" cy=\"50\" fill=\"transparent\" stroke=\"{}\" stroke-width=\"16\" stroke-dasharray=\"{:.2} {:.2}\" stroke-dashoffset=\"{:.2}\"><title>{}: {} ({:.1}%)</title></circle>\n",
-                    radio, color, longitud, circunferencia, offset, etiqueta, valor, porcentaje
-                ));
-                acumulado += longitud;
-            }
-
-            leyenda_html.push_str(&format!(
-                "<div class=\"leyenda-item\"><span class=\"dot\" style=\"background:{}\"></span><span class=\"leyenda-lbl\">{}</span><strong>{}</strong> <span class=\"leyenda-pct\">({:.1}%)</span></div>\n",
-                color, etiqueta, valor, porcentaje
+    for (etiqueta, valor, color) in segmentos {
+        let pct = (*valor as f64 / total as f64) * 100.0;
+        if *valor > 0 {
+            let longitud = (*valor as f64 / total as f64) * circunferencia;
+            let offset = -acumulado;
+            circulos_svg.push_str(&format!(
+                "<circle r=\"{}\" cx=\"50\" cy=\"50\" fill=\"transparent\" stroke=\"{}\" stroke-width=\"16\" stroke-dasharray=\"{:.2} {:.2}\" stroke-dashoffset=\"{:.2}\" />",
+                radio, color, longitud, circunferencia, offset
             ));
+            acumulado += longitud;
         }
+        leyenda_html.push_str(&format!(
+            "<div class=\"leyenda-item\"><span class=\"leyenda-color\" style=\"background:{};\"></span><span>{}</span><strong>{} ({:.1}%)</strong></div>",
+            color, encode_text(etiqueta), valor, pct
+        ));
     }
 
     format!(
-        "<div class=\"quesito-card\"><div class=\"quesito-titulo\">{}</div><div class=\"quesito-contenido\"><svg width=\"110\" height=\"110\" viewBox=\"0 0 100 100\" style=\"transform: rotate(-90deg); flex-shrink: 0;\">{}</svg><div class=\"leyenda\">{}</div></div></div>",
+        "<div class=\"grafico-card\"><h3>{}</h3><div class=\"grafico-contenido\"><svg viewBox=\"0 0 100 100\" class=\"donut-svg\" style=\"transform: rotate(-90deg);\"><circle r=\"{}\" cx=\"50\" cy=\"50\" fill=\"transparent\" stroke=\"#e2e8f0\" stroke-width=\"16\" />{}</svg><div class=\"leyenda\">{}</div></div></div>",
         encode_text(titulo),
-        svg_circulos,
+        radio,
+        circulos_svg,
         leyenda_html
     )
 }
 
 pub fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
-    let q_calidades = construir_quesito_svg(
-        "Calidades de Vídeo",
+    let q_calidad = generar_svg_quesito(
+        "Distribución por Calidad",
         &[
-            ("UHD (4K)", stats.uhd, "#7c3aed"),
+            ("UHD (4K)", stats.uhd, "#8b5cf6"),
             ("FHD (1080p)", stats.fhd, "#2563eb"),
-            ("HD (720p)", stats.hd, "#0d9488"),
-            ("Otras", stats.otras_calidades, "#94a3b8"),
+            ("HD (720p)", stats.hd, "#10b981"),
+            ("SD / Otras", stats.otras_calidades, "#94a3b8"),
         ],
     );
-
-    let q_formatos = construir_quesito_svg(
-        "Tipo de Archivos",
+    let q_formato = generar_svg_quesito(
+        "Distribución por Formato",
         &[
-            ("MKV", stats.mkv, "#ea580c"),
-            ("MP4", stats.mp4, "#16a34a"),
-            ("AVI", stats.avi, "#eab308"),
+            ("MKV", stats.mkv, "#0ea5e9"),
+            ("MP4", stats.mp4, "#f59e0b"),
+            ("AVI", stats.avi, "#ef4444"),
             ("Otros", stats.otros_formatos, "#64748b"),
         ],
     );
 
+    // Ordenar idiomas de mayor a menor frecuencia (excluyendo "Sin audio" / "-")
+    let mut lista_idiomas: Vec<(&str, usize)> = stats
+        .idiomas
+        .iter()
+        .filter(|(k, _)| *k != "-" && *k != "Sin audio" && !k.is_empty())
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+
+    lista_idiomas.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+
+    let colores_idiomas = ["#ec4899", "#14b8a6", "#f97316", "#64748b"];
+    let mut segs_idiomas: Vec<(&str, usize, &str)> = Vec::new();
+    let mut otros_count = 0_usize;
+
+    for (idx, (lang, count)) in lista_idiomas.into_iter().enumerate() {
+        if idx < 3 {
+            segs_idiomas.push((lang, count, colores_idiomas[idx]));
+        } else {
+            otros_count += count;
+        }
+    }
+    if otros_count > 0 {
+        segs_idiomas.push(("Otros", otros_count, colores_idiomas[3]));
+    }
+
+    let q_idiomas = generar_svg_quesito("Distribución por Idioma", &segs_idiomas);
+
     format!(
-        "<div class=\"quesitos-grid\">\n{}\n{}\n</div>\n",
-        q_calidades, q_formatos
+        "<div class=\"graficos-grid\">{}{}{}</div>",
+        q_calidad, q_formato, q_idiomas
     )
 }
 
-pub fn bloque_novedades_html(items: &[(&str, &VideoInfo)], es_primer_escaneo: bool) -> String {
-    if es_primer_escaneo {
-        return String::from(
-            "<div class=\"novedades-box novedades-vacio\"><strong>✨ Novedades entre escaneos:</strong> Primer escaneo registrado. En futuras ejecuciones aparecerán aquí los vídeos nuevos añadidos.</div>",
-        );
+pub fn bloque_novedades_html(novedades: &[(&str, &VideoInfo)], es_primer_escaneo: bool) -> String {
+    if es_primer_escaneo || novedades.is_empty() {
+        return String::new();
     }
 
-    if items.is_empty() {
-        return String::from(
-            "<div class=\"novedades-box novedades-vacio\"><strong>✨ Novedades entre escaneos:</strong> No se han detectado vídeos nuevos desde el último escaneo.</div>",
-        );
-    }
-
-    let mut html = format!(
-        "<details class=\"novedades-box novedades-con-datos\" open><summary>✨ Novedades desde el último escaneo: <strong>{} vídeos nuevos</strong> (clic para desplegar/ocultar)</summary><div class=\"novedades-lista\"><table><thead><tr><th>Ubicación</th><th>Nombre</th><th>Formato</th><th>Resolución</th><th>Tamaño</th><th>Ruta</th></tr></thead><tbody>",
-        items.len()
-    );
-
-    for (ubicacion, v) in items {
-        html.push_str(&format!(
-            "<tr><td><span class=\"badge\">{}</span></td><td><strong>{}</strong></td><td>{}</td><td>{}</td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
-            encode_text(ubicacion),
+    let mut filas = String::new();
+    for (disco, v) in novedades.iter().take(60) {
+        filas.push_str(&format!(
+            "<tr><td><strong>{}</strong></td><td>{}</td><td><span class=\"badge\">{}</span></td><td>{} ({})</td><td><span class=\"badge\">{}</span></td><td>{}</td><td class=\"ruta\">{}</td></tr>\n",
+            encode_text(disco),
             encode_text(&v.nombre),
             encode_text(&v.extension.to_uppercase()),
             encode_text(&v.resolucion),
-            v.tamano_mb,
+            etiqueta_calidad(v.ancho, v.alto),
+            encode_text(&v.audios),
+            formatear_tamano(v.tamano_mb),
             encode_text(&v.ruta)
         ));
     }
 
-    html.push_str("</tbody></table></div></details>");
-    html
+    let extra = if novedades.len() > 60 {
+        format!(
+            "<div style=\"margin-top:0.6rem;font-size:0.85rem;color:#166534;\">... y {} vídeos nuevos más.</div>",
+            novedades.len() - 60
+        )
+    } else {
+        String::new()
+    };
+
+    format!(
+        "<details class=\"novedades-box\" open><summary>🆕 Novedades detectadas en este escaneo ({} vídeos nuevos)</summary><div class=\"novedades-tabla-wrap\"><table><thead><tr><th>Ubicación</th><th>Archivo</th><th>Formato</th><th>Calidad</th><th>Audio</th><th>Tamaño</th><th>Ruta</th></tr></thead><tbody>{}</tbody></table>{}</div></details>",
+        novedades.len(),
+        filas,
+        extra
+    )
 }

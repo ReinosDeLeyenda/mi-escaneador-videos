@@ -215,6 +215,17 @@ fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
             "avi" => stats.avi += 1,
             _ => stats.otros_formatos += 1,
         }
+
+        let mut idiomas_unicos = BTreeSet::new();
+        for a in v.audios.split(" / ") {
+            let limpio = a.trim();
+            if !limpio.is_empty() && limpio != "-" && limpio != "Sin audio" {
+                idiomas_unicos.insert(limpio.to_string());
+            }
+        }
+        for lang in idiomas_unicos {
+            *stats.idiomas.entry(lang).or_insert(0) += 1;
+        }
     }
     stats
 }
