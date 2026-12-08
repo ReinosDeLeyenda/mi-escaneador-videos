@@ -1,4 +1,4 @@
-﻿use crate::models::{EstadisticasGraficos, ResumenDisco, VideoInfo};
+use crate::models::{EstadisticasGraficos, ResumenDisco, VideoInfo};
 use crate::web::disco_page::{construir_opciones_idioma, formatear_tamano};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
@@ -8,6 +8,20 @@ use std::io;
 
 const CSS: &str = include_str!("styles.css");
 const INDEX_JS: &str = include_str!("index_scripts.js");
+const MAX_BYTES_JS_CHUNK: usize = 800_000;
+
+fn limpiar_catalogos_anteriores() {
+    if let Ok(entradas) = fs::read_dir(".") {
+        for entry in entradas.flatten() {
+            let path = entry.path();
+            if let Some(nombre) = path.file_name().and_then(|n| n.to_str()) {
+                if nombre.starts_with("catalogo_") && nombre.ends_with(".js") {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+    }
+}
 
 pub fn generar_indice(
     resumenes: &[ResumenDisco],
@@ -23,6 +37,8 @@ pub fn generar_indice(
     let mut idiomas_globales: BTreeSet<String> = BTreeSet::new();
     let mut scripts_catalogos_html = String::new();
 
+    limpiar_catalogos_anteriores();
+
     for r in resumenes {
         stats_globales.sumar(&r.stats);
         for nov in &r.novedades {
@@ -32,12 +48,16 @@ pub fn generar_indice(
         let ext_rep = if modo_php { "php" } else { "html" };
         let enlace_reporte = format!("reporte_{}.{}", r.id_disco, ext_rep);
 
-        let mut catalogo_disco = Vec::with_capacity(r.items_busqueda.len());
+        let mut chunk_actual: Vec<serde_json::Value> = Vec::new();
+        let mut bytes_estimados = 0_usize;
+        let mut num_parte = 1_usize;
+
         for item in &r.items_busqueda {
             for a in item.audios.split(" / ") {
                 idiomas_globales.insert(a.trim().to_string());
             }
-            catalogo_disco.push(serde_json::json!({
+
+            let obj_json = serde_json::json!({
                 "disco": r.letra_limpia,
                 "archivo": enlace_reporte,
                 "conectado": r.conectado,
@@ -50,20 +70,50 @@ pub fn generar_indice(
                 "tamano": item.tamano,
                 "ruta": item.ruta,
                 "episodios": item.episodios
-            }));
+            });
+
+            let texto_item = obj_json.to_string();
+            let len_item = texto_item.len() + 1;
+
+            if !chunk_actual.is_empty() && (bytes_estimados + len_item) > MAX_BYTES_JS_CHUNK {
+                let archivo_js = format!("catalogo_{}_{}.js", r.id_disco, num_parte);
+                let arr_str = serde_json::to_string(&chunk_actual).unwrap_or_else(|_| "[]".to_string());
+                let contenido_js = format!(
+                    "window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat({});",
+                    arr_str
+                );
+                fs::write(&archivo_js, contenido_js)?;
+                scripts_catalogos_html.push_str(&format!(
+                    "<script src=\"{}\"></script>\n",
+                    encode_text(&archivo_js)
+                ));
+
+                chunk_actual.clear();
+                bytes_estimados = 0;
+                num_parte += 1;
+            }
+
+            bytes_estimados += len_item;
+            chunk_actual.push(obj_json);
         }
 
-        let archivo_js_disco = format!("catalogo_{}.js", r.id_disco);
-        let contenido_js = format!(
-            "window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat({});",
-            serde_json::to_string(&catalogo_disco).unwrap_or_else(|_| "[]".to_string())
-        );
-        fs::write(&archivo_js_disco, contenido_js)?;
-
-        scripts_catalogos_html.push_str(&format!(
-            "<script src=\"{}\"></script>\n",
-            encode_text(&archivo_js_disco)
-        ));
+        if !chunk_actual.is_empty() {
+            let archivo_js = if num_parte == 1 {
+                format!("catalogo_{}.js", r.id_disco)
+            } else {
+                format!("catalogo_{}_{}.js", r.id_disco, num_parte)
+            };
+            let arr_str = serde_json::to_string(&chunk_actual).unwrap_or_else(|_| "[]".to_string());
+            let contenido_js = format!(
+                "window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat({});",
+                arr_str
+            );
+            fs::write(&archivo_js, contenido_js)?;
+            scripts_catalogos_html.push_str(&format!(
+                "<script src=\"{}\"></script>\n",
+                encode_text(&archivo_js)
+            ));
+        }
     }
 
     let mut html = format!(

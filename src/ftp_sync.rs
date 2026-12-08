@@ -1,4 +1,4 @@
-use eframe::egui;
+﻿use eframe::egui;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -114,7 +114,7 @@ pub fn ejecutar_subida_ftp(
             .args([
                 "-s",
                 "-S",
-                "--ftp-create-dirs",
+                "--ftp-create-dirs", "--ftp-pasv", "--retry", "3", "--retry-delay", "2",
                 "-T",
             ])
             .arg(archivo)
