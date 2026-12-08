@@ -115,7 +115,38 @@ pub fn deducir_idiomas_por_ruta(
     };
 
     let lower = ruta_sin_raiz.to_lowercase();
-    let tokens = extraer_tokens(&lower);
+
+    // Limpiar etiquetas de subtítulos (ej. "sub-spa", "sub.esp", "sub_castellano", "subspanish")
+    // para que no se confundan con pistas de audio
+    let palabras_raw = extraer_tokens(&lower);
+    let mut tokens: Vec<String> = Vec::with_capacity(palabras_raw.len());
+    let mut saltar_siguiente = false;
+
+    for t in palabras_raw {
+        if saltar_siguiente {
+            saltar_siguiente = false;
+            continue;
+        }
+        if t == "sub" || t == "subs" || t == "subt" || t == "subtitulo" || t == "subtitulos" || t == "subtítulo" || t == "subtítulos" {
+            saltar_siguiente = true;
+            continue;
+        }
+        if t.starts_with("sub") && t.len() > 3 {
+            let resto_sub = &t[3..];
+            if matches!(
+                resto_sub,
+                "spa" | "esp" | "spanish" | "castellano" | "cast" | "español" | "espanol"
+
+                    | "eng" | "english" | "ingles" | "inglés"
+                    | "eus" | "eusk" | "euskera" | "cat" | "catala" | "gal" | "galego"
+                    | "lat" | "latino" | "fra" | "fre" | "french" | "ger" | "deu" | "ita"
+            ) {
+                continue;
+            }
+        }
+        tokens.push(t);
+    }
+
     let mut detectados: BTreeSet<&'static str> = BTreeSet::new();
 
     let etiq_lower = etiqueta_disco.to_lowercase();
