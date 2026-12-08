@@ -825,3 +825,6 @@ body.dark-mode .quesito-clicable:hover {
 body.dark-mode .resultados-globales tr[style*="background"] { background: #0f172a !important; }
 body.dark-mode .resultados-globales tr[style*="background"] td { color: #e2e8f0; }
 body.dark-mode .resultados-globales tr[style*="background"]:hover { background: #1e293b !important; }
+
+/* resumen-wrap */
+.resumen-global { flex-wrap: wrap; gap: 1.2rem 3rem; }

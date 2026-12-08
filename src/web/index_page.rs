@@ -33,6 +33,17 @@ pub fn generar_indice(
     let total_global_videos: usize = resumenes.iter().map(|r| r.total_videos).sum();
     let total_global_mb: f64 = resumenes.iter().map(|r| r.tamano_total_mb).sum();
     let es_primer_global = resumenes.iter().all(|r| r.es_primer_escaneo);
+    let mut total_peliculas = 0_usize;
+    let mut total_series = 0_usize;
+    let mut total_capitulos = 0_usize;
+    for r in resumenes {
+        if r.es_peliculas {
+            total_peliculas += r.total_videos;
+        } else {
+            total_series += r.items_busqueda.len();
+            total_capitulos += r.total_videos;
+        }
+    }
 
     let mut stats_globales = EstadisticasGraficos::default();
     let mut novedades_globales: Vec<(&str, &VideoInfo)> = Vec::new();
@@ -157,8 +168,11 @@ pub fn generar_indice(
     );
 
     html.push_str(&format!(
-        "<div class=\"top-bar\"><h1>Inventario General de Vídeos</h1><button id=\"btnTema\" class=\"btn-tema\" onclick=\"toggleTema()\">🌙 Modo Oscuro</button></div><div class=\"resumen-global\"><div class=\"resumen-item\"><span>Discos en Catálogo</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Total de Vídeos</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Espacio Total en Vídeos</span><strong>{}</strong></div></div>",
+        "<div class=\"top-bar\"><h1>Inventario General de Vídeos</h1><button id=\"btnTema\" class=\"btn-tema\" onclick=\"toggleTema()\">🌙 Modo Oscuro</button></div><div class=\"resumen-global\"><div class=\"resumen-item\"><span>Discos en Catálogo</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Películas</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Series</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Capítulos de series</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Total de Vídeos</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Espacio Total en Vídeos</span><strong>{}</strong></div></div>",
         resumenes.len(),
+        total_peliculas,
+        total_series,
+        total_capitulos,
         total_global_videos,
         formatear_tamano(total_global_mb)
     ));
