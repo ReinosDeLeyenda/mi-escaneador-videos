@@ -162,3 +162,30 @@ function ordenarTabla(columna, tipo) {
         if (filaDet) tbody.appendChild(filaDet);
     });
 }
+
+function actualizarTextoBotonTema() {
+    const btn = document.getElementById("btnTema");
+    if (!btn) return;
+    const esOscuro = document.body.classList.contains("dark-mode");
+    btn.innerText = esOscuro ? "☀️ Modo Claro" : "🌙 Modo Oscuro";
+}
+
+function toggleTema() {
+    const esOscuro = document.body.classList.toggle("dark-mode");
+    try {
+        localStorage.setItem("tema_videoteca", esOscuro ? "dark" : "light");
+    } catch (e) {}
+    actualizarTextoBotonTema();
+}
+
+(function iniciarTema() {
+    let guardado = null;
+    try {
+        guardado = localStorage.getItem("tema_videoteca");
+    } catch (e) {}
+    const prefiereOscuro = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (guardado === "dark" || (!guardado && prefiereOscuro)) {
+        document.body.classList.add("dark-mode");
+    }
+    actualizarTextoBotonTema();
+})();

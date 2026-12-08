@@ -71,7 +71,7 @@ pub fn generar_html_disco(
     };
 
     html.push_str(&format!(
-        "<div class=\"top-bar\"><div><h1>{}{}</h1><div class=\"stats\">{} | Espacio total: <strong>{}</strong></div></div><a href=\"{}\" class=\"btn-volver\">← Volver al Índice</a></div>",
+        "<div class=\"top-bar\"><div><h1>{}{}</h1><div class=\"stats\">{} | Espacio total: <strong>{}</strong></div></div><div style=\"display:flex;gap:0.6rem;align-items:center;\"><button id=\"btnTema\" class=\"btn-tema\" onclick=\"toggleTema()\">🌙 Modo Oscuro</button><a href=\"{}\" class=\"btn-volver\">← Volver al Índice</a></div></div>",
         encode_text(&resumen.letra_limpia),
         titulo_etiqueta,
         sub_stats,

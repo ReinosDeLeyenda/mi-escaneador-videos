@@ -64,7 +64,7 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
     );
 
     html.push_str(&format!(
-        "<h1>Inventario General de Vídeos</h1><div class=\"resumen-global\"><div class=\"resumen-item\"><span>Discos en Catálogo</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Total de Vídeos</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Espacio Total en Vídeos</span><strong>{}</strong></div></div>",
+        "<div class=\"top-bar\"><h1>Inventario General de Vídeos</h1><button id=\"btnTema\" class=\"btn-tema\" onclick=\"toggleTema()\">🌙 Modo Oscuro</button></div><div class=\"resumen-global\"><div class=\"resumen-item\"><span>Discos en Catálogo</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Total de Vídeos</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Espacio Total en Vídeos</span><strong>{}</strong></div></div>",
         resumenes.len(),
         total_global_videos,
         formatear_tamano(total_global_mb)

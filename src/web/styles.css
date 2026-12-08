@@ -582,3 +582,215 @@ table#tabla > tbody > tr.fila-principal:hover {
     border-bottom: 1px solid #e2e8f0;
     color: #1e293b;
 }
+
+/* === BOTÓN Y TEMA MODO OSCURO === */
+.btn-tema {
+    padding: 0.58rem 0.95rem;
+    background: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.88rem;
+    font-weight: 600;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.btn-tema:hover {
+    background: #334155;
+    border-color: #64748b;
+}
+
+body.dark-mode {
+    background: #0b1120;
+    color: #e2e8f0;
+}
+
+body.dark-mode h1 {
+    color: #f8fafc;
+}
+
+body.dark-mode .stats {
+    color: #94a3b8;
+}
+
+body.dark-mode .btn-volver {
+    background: #2563eb;
+    color: #ffffff;
+}
+
+body.dark-mode .btn-volver:hover {
+    background: #1d4ed8;
+}
+
+body.dark-mode .btn-tema {
+    background: #f8fafc;
+    color: #0f172a;
+    border-color: #cbd5e1;
+}
+
+body.dark-mode .btn-tema:hover {
+    background: #e2e8f0;
+}
+
+body.dark-mode input,
+body.dark-mode .select-filtro {
+    background: #1e293b;
+    color: #f1f5f9;
+    border-color: #334155;
+}
+
+body.dark-mode input::placeholder {
+    color: #94a3b8;
+}
+
+body.dark-mode input:focus,
+body.dark-mode .select-filtro:focus,
+body.dark-mode .select-filtro:hover {
+    border-color: #3b82f6;
+}
+
+body.dark-mode .btn-sec {
+    background: #1e293b;
+    color: #e2e8f0;
+    border-color: #334155;
+}
+
+body.dark-mode .btn-sec:hover {
+    background: #334155;
+    border-color: #475569;
+}
+
+body.dark-mode table#tabla,
+body.dark-mode .grafico-card,
+body.dark-mode .quesito-card,
+body.dark-mode .card,
+body.dark-mode .buscador-global-box {
+    background: #111827;
+    border-color: #1f2937;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+body.dark-mode .buscador-global-box {
+    border-color: #3b82f6;
+}
+
+body.dark-mode table#tabla > thead > tr > th,
+body.dark-mode .resultados-globales th {
+    background: #1e293b;
+    color: #f8fafc;
+}
+
+body.dark-mode table#tabla > thead > tr > th:hover {
+    background: #334155;
+}
+
+body.dark-mode table#tabla > tbody > tr > td,
+body.dark-mode .resultados-globales td {
+    border-bottom-color: #1f2937;
+    color: #e2e8f0;
+}
+
+body.dark-mode table#tabla > tbody > tr.fila-principal:hover,
+body.dark-mode .resultados-globales tr:hover {
+    background: #1e293b !important;
+}
+
+body.dark-mode .fila-serie {
+    background: #0f172a;
+}
+
+body.dark-mode .fila-detalles td {
+    background: #090d16;
+    border-bottom-color: #1f2937;
+}
+
+body.dark-mode .subtabla-eps {
+    background: #111827;
+}
+
+body.dark-mode .subtabla-eps th {
+    background: #1e293b;
+}
+
+body.dark-mode .subtabla-eps td {
+    border-bottom-color: #1f2937;
+}
+
+body.dark-mode .badge {
+    background: #1e293b;
+    color: #93c5fd;
+    border: 1px solid #334155;
+}
+
+body.dark-mode .badge-eps {
+    background: #1e3a8a;
+    color: #dbeafe;
+}
+
+body.dark-mode .btn-expand {
+    background: #2563eb;
+}
+
+body.dark-mode .ruta {
+    color: #94a3b8;
+}
+
+body.dark-mode .grafico-card h3,
+body.dark-mode .quesito-titulo,
+body.dark-mode .disco-titulo,
+body.dark-mode .leyenda-item strong {
+    color: #f8fafc;
+    border-bottom-color: #1f2937;
+}
+
+body.dark-mode .leyenda-lbl,
+body.dark-mode .disco-etiqueta {
+    color: #94a3b8;
+}
+
+body.dark-mode .disco-datos {
+    border-top-color: #1f2937;
+}
+
+body.dark-mode .card:hover {
+    border-color: #3b82f6;
+}
+
+body.dark-mode .card-offline {
+    background: #0f172a;
+    border-color: #334155;
+}
+
+body.dark-mode .resumen-global {
+    background: #111827;
+    border: 1px solid #1f2937;
+}
+
+body.dark-mode .resultados-globales {
+    border-color: #1f2937;
+}
+
+body.dark-mode .link-disco-res {
+    background: #2563eb;
+}
+
+body.dark-mode .link-disco-off {
+    background: #475569;
+}
+
+body.dark-mode .novedades-box {
+    background: #052e16;
+    border-color: #166534;
+    color: #bbf7d0;
+}
+
+body.dark-mode .novedades-tabla-wrap {
+    background: #111827;
+    border-color: #166534;
+}
+
+body.dark-mode .novedades-tabla-wrap td {
+    border-bottom-color: #1f2937;
+    color: #e2e8f0;
+}
