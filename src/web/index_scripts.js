@@ -33,6 +33,19 @@ function copiarResultadosGlobales() {
     });
 }
 
+function cumpleFiltroItem(item, q, qCal, qAud) {
+    if (qCal !== "" && !(item.calidad || "").toLowerCase().includes(qCal)) return false;
+    if (qAud !== "") {
+        const idiomas = (item.audios || "").split(" / ").map(s => s.trim().toLowerCase());
+        if (!idiomas.includes(qAud)) return false;
+    }
+    if (q.length >= 2) {
+        const texto = (item.titulo + " " + (item.disco || "") + " " + item.formato + " " + item.ruta).toLowerCase();
+        if (!texto.includes(q)) return false;
+    }
+    return true;
+}
+
 function buscarGlobal() {
     const q = document.getElementById("buscadorGlobal").value.trim().toLowerCase();
     const qCal = document.getElementById("filtroGlobalCalidad").value.toLowerCase();
@@ -52,18 +65,58 @@ function buscarGlobal() {
 
     const datos = window.CATALOGO_GLOBAL || [];
     const coincidencias = [];
+    const hayFiltroEspecifico = qCal !== "" || qAud !== "";
+
     for (let i = 0; i < datos.length; i++) {
         const item = datos[i];
-        if (qCal !== "" && !(item.calidad || "").toLowerCase().includes(qCal)) continue;
-        if (qAud !== "") {
-            const idiomas = (item.audios || "").split(" / ").map(s => s.trim().toLowerCase());
-            if (!idiomas.includes(qAud)) continue;
+        const eps = Array.isArray(item.episodios) ? item.episodios : [];
+
+        if (eps.length > 0) {
+            // Filtramos capítulo a capítulo para saber exactamente cuáles cumplen
+            const epsCoincidentes = [];
+            for (let j = 0; j < eps.length; j++) {
+                const epConDisco = Object.assign({}, eps[j], {
+                    disco: item.disco,
+                    archivo: item.archivo,
+                    conectado: item.conectado
+                });
+                if (cumpleFiltroItem(epConDisco, q, qCal, qAud)) {
+                    epsCoincidentes.push(epConDisco);
+                }
+            }
+
+            if (epsCoincidentes.length > 0) {
+                if (hayFiltroEspecifico || epsCoincidentes.length < eps.length) {
+                    // Cabecera de serie indicando exactamente cuántos capítulos coinciden (ej. "1 de 5 episodios")
+                    coincidencias.push({
+                        disco: item.disco,
+                        archivo: item.archivo,
+                        conectado: item.conectado,
+                        titulo: item.titulo,
+                        detalle: `${epsCoincidentes.length} de ${item.detalle}`,
+                        formato: item.formato,
+                        calidad: qCal !== "" ? qCal.toUpperCase() : item.calidad,
+                        audios: qAud !== "" ? qAud.toUpperCase() : item.audios,
+                        tamano: item.tamano,
+                        ruta: item.ruta,
+                        esCabecera: true
+                    });
+                    // Desglosar los capítulos exactos debajo
+                    for (const ep of epsCoincidentes) {
+                        coincidencias.push(Object.assign({}, ep, {
+                            titulo: `   ↳ ${ep.titulo}`,
+                            esSubitem: true
+                        }));
+                    }
+                } else {
+                    coincidencias.push(item);
+                }
+            }
+        } else {
+            if (cumpleFiltroItem(item, q, qCal, qAud)) {
+                coincidencias.push(item);
+            }
         }
-        if (q.length >= 2) {
-            const texto = (item.titulo + " " + item.disco + " " + item.formato + " " + item.ruta).toLowerCase();
-            if (!texto.includes(q)) continue;
-        }
-        coincidencias.push(item);
     }
 
     window.ULTIMOS_RESULTADOS = coincidencias;
@@ -77,16 +130,17 @@ function buscarGlobal() {
     }
 
     btnCopiar.style.display = "inline-block";
-    const mostrados = coincidencias.slice(0, 150);
-    info.innerText = coincidencias.length > 150
-        ? `Mostrando los primeros 150 de ${coincidencias.length} resultados (el botón Copiar incluye los ${coincidencias.length}):`
-        : `Se encontraron ${coincidencias.length} coincidencias:`;
+    const mostrados = coincidencias.slice(0, 250);
+    info.innerText = coincidencias.length > 250
+        ? `Mostrando las primeras 250 líneas de ${coincidencias.length} (el botón Copiar incluye todas):`
+        : `Se encontraron ${coincidencias.length} resultados (con desglose exacto por capítulo):`;
 
     let filas = "";
     for (const it of mostrados) {
         const cls = it.conectado ? "link-disco-res" : "link-disco-res link-disco-off";
         const tagOff = it.conectado ? "" : " (Off)";
-        filas += `<tr>
+        const estiloFila = it.esSubitem ? ' style="background:#f8fafc; font-size:0.86rem;"' : '';
+        filas += `<tr${estiloFila}>
             <td><a href="${escaparHtml(it.archivo)}" class="${cls}">${escaparHtml(it.disco)}${tagOff}</a></td>
             <td><strong>${escaparHtml(it.titulo)}</strong></td>
             <td>${escaparHtml(it.detalle)} · <span class="badge">${escaparHtml(it.formato)}</span></td>

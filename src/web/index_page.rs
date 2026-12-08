@@ -38,7 +38,8 @@ pub fn generar_indice(resumenes: &[ResumenDisco], archivo_indice: &str) -> io::R
                 "calidad": item.calidad,
                 "audios": item.audios,
                 "tamano": item.tamano,
-                "ruta": item.ruta
+                "ruta": item.ruta,
+                "episodios": item.episodios
             }));
         }
     }

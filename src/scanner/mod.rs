@@ -1,22 +1,18 @@
+pub mod probe;
+pub mod stats;
+
 use crate::cache::{CacheVideos, EntradaCache};
-use crate::models::{
-    EstadisticasGraficos, EstadoCompartido, ItemBuscadorGlobal, ObjetivoEscaneo, ResumenDisco,
-    VideoInfo,
-};
-use crate::web::disco_page::formatear_tamano;
-use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
+use crate::models::{EstadoCompartido, ObjetivoEscaneo, ResumenDisco, VideoInfo};
 use crate::web::{generar_html_disco, generar_indice};
 use eframe::egui;
+use probe::obtener_metadatos_multimedia;
 use rayon::prelude::*;
+use stats::{calcular_estadisticas, construir_items_busqueda};
 use std::collections::{BTreeSet, HashSet};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use walkdir::{DirEntry, WalkDir};
-
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 pub fn es_carpeta_sistema(nombre: &str) -> bool {
     let nombre_lower = nombre.to_lowercase();
@@ -58,176 +54,6 @@ pub fn es_video_valido(path: &Path) -> bool {
         return matches!(ext_str.as_str(), "avi" | "mp4" | "mkv" | "ogm");
     }
     false
-}
-
-fn parsear_salida_ffprobe(texto: &str) -> Option<(String, u64, u64, u64, String)> {
-    let mut resolucion = String::new();
-    let mut pixeles = 0_u64;
-    let mut ancho = 0_u64;
-    let mut alto = 0_u64;
-    let mut video_encontrado = false;
-    let mut lista_audios: Vec<String> = Vec::new();
-
-    for linea in texto.lines() {
-        let partes: Vec<&str> = linea.trim().split('|').collect();
-        if partes.is_empty() {
-            continue;
-        }
-        match partes[0] {
-            "video" if !video_encontrado => {
-                if partes.len() >= 3 {
-                    if let (Ok(w), Ok(h)) = (partes[1].parse::<u64>(), partes[2].parse::<u64>()) {
-                        if w > 0 && h > 0 {
-                            resolucion = format!("{}x{}", w, h);
-                            pixeles = w * h;
-                            ancho = w;
-                            alto = h;
-                            video_encontrado = true;
-                        }
-                    }
-                }
-            }
-            "audio" => {
-                let lang_raw = partes.get(1).copied().unwrap_or("");
-                let title_raw = partes.get(2).copied().unwrap_or("");
-                let mut idioma = crate::lang_detector::normalizar_codigo_idioma(lang_raw);
-                if idioma == "Sin idioma" {
-                    if let Some(desde_titulo) =
-                        crate::lang_detector::deducir_desde_titulo_pista(title_raw)
-                    {
-                        idioma = desde_titulo;
-                    }
-                }
-                lista_audios.push(idioma);
-            }
-            _ => {}
-        }
-    }
-
-    if video_encontrado || !lista_audios.is_empty() {
-        let res_final = if video_encontrado {
-            resolucion
-        } else {
-            "Sin pista de vídeo".to_string()
-        };
-        let audios_texto = if lista_audios.is_empty() {
-            "Sin audio".to_string()
-        } else {
-            lista_audios.join(" / ")
-        };
-        return Some((res_final, pixeles, ancho, alto, audios_texto));
-    }
-
-    None
-}
-
-pub fn obtener_metadatos_multimedia(path: &Path) -> (String, u64, u64, u64, String) {
-    let salida = Command::new("ffprobe.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args([
-            "-v",
-            "quiet",
-            "-err_detect",
-            "ignore_err",
-            "-show_entries",
-            "stream=codec_type,width,height:stream_tags=language,title",
-            "-of",
-            "csv=p=0:s=|",
-        ])
-        .arg(path)
-        .output();
-
-    if let Ok(out) = &salida {
-        let texto = String::from_utf8_lossy(&out.stdout);
-        if let Some(datos) = parsear_salida_ffprobe(&texto) {
-            return datos;
-        }
-    }
-
-    let salida_rescate = Command::new("ffprobe.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args([
-            "-v",
-            "error",
-            "-err_detect",
-            "ignore_err",
-            "-fflags",
-            "+genpts+igndts+discardcorrupt",
-            "-analyzeduration",
-            "100M",
-            "-probesize",
-            "100M",
-            "-show_entries",
-            "stream=codec_type,width,height:stream_tags=language,title",
-            "-of",
-            "csv=p=0:s=|",
-        ])
-        .arg(path)
-        .output();
-
-    match salida_rescate {
-        Ok(out) => {
-            let texto = String::from_utf8_lossy(&out.stdout);
-            if let Some(datos) = parsear_salida_ffprobe(&texto) {
-                return datos;
-            }
-
-            let err_msg = String::from_utf8_lossy(&out.stderr);
-            let motivo = err_msg
-                .lines()
-                .next()
-                .unwrap_or("Archivo dañado o ilegible")
-                .trim();
-            let resumen_err = if motivo.is_empty() {
-                "Archivo dañado o ilegible".to_string()
-            } else {
-                format!("Error: {}", motivo.chars().take(45).collect::<String>())
-            };
-
-            (resumen_err, 0, 0, 0, "-".to_string())
-        }
-        Err(_) => (
-            "Error / Sin ffprobe".to_string(),
-            0,
-            0,
-            0,
-            "-".to_string(),
-        ),
-    }
-}
-
-fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
-    let mut stats = EstadisticasGraficos::default();
-    for v in videos {
-        if v.ancho >= 3800 || v.alto >= 2100 {
-            stats.uhd += 1;
-        } else if v.ancho >= 1900 || v.alto >= 1000 {
-            stats.fhd += 1;
-        } else if v.ancho >= 1200 || v.alto >= 700 {
-            stats.hd += 1;
-        } else {
-            stats.otras_calidades += 1;
-        }
-
-        match v.extension.to_lowercase().as_str() {
-            "mkv" => stats.mkv += 1,
-            "mp4" => stats.mp4 += 1,
-            "avi" => stats.avi += 1,
-            _ => stats.otros_formatos += 1,
-        }
-
-        let mut idiomas_unicos = BTreeSet::new();
-        for a in v.audios.split(" / ") {
-            let limpio = a.trim();
-            if !limpio.is_empty() && limpio != "-" && limpio != "Sin audio" {
-                idiomas_unicos.insert(limpio.to_string());
-            }
-        }
-        for lang in idiomas_unicos {
-            *stats.idiomas.entry(lang).or_insert(0) += 1;
-        }
-    }
-    stats
 }
 
 pub fn ejecutar_escaneo(
@@ -299,7 +125,6 @@ pub fn ejecutar_escaneo(
         let contador = AtomicUsize::new(0);
         let desde_cache = AtomicUsize::new(0);
         let nuevas_entradas: Mutex<Vec<(String, EntradaCache)>> = Mutex::new(Vec::new());
-
         let videos_encontrados: Vec<VideoInfo> = rutas_videos
             .par_iter()
             .map(|path| {
@@ -426,6 +251,7 @@ pub fn ejecutar_escaneo(
                 }
             })
             .collect();
+
         let lista_nuevos = nuevas_entradas.into_inner().unwrap();
         let num_nuevos = lista_nuevos.len();
         if num_nuevos > 0 {
@@ -450,56 +276,7 @@ pub fn ejecutar_escaneo(
                 .collect()
         };
 
-        let elementos_agrupados = agrupar_videos(&videos_encontrados, obj.es_peliculas);
-        let mut items_busqueda = Vec::with_capacity(elementos_agrupados.len());
-
-        for elem in elementos_agrupados {
-            match elem {
-                ElementoTabla::VideoSuelto(v) => {
-                    items_busqueda.push(ItemBuscadorGlobal {
-                        titulo: v.nombre.clone(),
-                        detalle: "Película / Archivo".to_string(),
-                        formato: v.extension.to_uppercase(),
-                        calidad: format!(
-                            "{} ({})",
-                            v.resolucion,
-                            etiqueta_calidad(v.ancho, v.alto)
-                        ),
-                        audios: v.audios.clone(),
-                        tamano: formatear_tamano(v.tamano_mb),
-                        ruta: v.ruta.clone(),
-                    });
-                }
-                ElementoTabla::SerieAgrupada {
-                    nombre_serie,
-                    ruta_carpeta,
-                    episodios,
-                } => {
-                    let mut cals = BTreeSet::new();
-                    let mut fmts = BTreeSet::new();
-                    let mut auds = BTreeSet::new();
-                    let mut mb_tot = 0.0;
-                    for ep in &episodios {
-                        cals.insert(etiqueta_calidad(ep.ancho, ep.alto));
-                        fmts.insert(ep.extension.to_uppercase());
-                        for a in ep.audios.split(" / ") {
-                            auds.insert(a.to_string());
-                        }
-                        mb_tot += ep.tamano_mb;
-                    }
-                    let unidad = if obj.es_peliculas { "pelis" } else { "episodios" };
-                    items_busqueda.push(ItemBuscadorGlobal {
-                        titulo: format!("📁 {}", nombre_serie),
-                        detalle: format!("{} {}", episodios.len(), unidad),
-                        formato: fmts.into_iter().collect::<Vec<_>>().join(" / "),
-                        calidad: cals.into_iter().collect::<Vec<_>>().join(" / "),
-                        audios: auds.into_iter().collect::<Vec<_>>().join(" / "),
-                        tamano: formatear_tamano(mb_tot),
-                        ruta: ruta_carpeta,
-                    });
-                }
-            }
-        }
+        let items_busqueda = construir_items_busqueda(&videos_encontrados, obj.es_peliculas);
 
         let resumen = ResumenDisco {
             id_disco: obj.id_limpio.clone(),

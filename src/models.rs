@@ -56,6 +56,8 @@ pub struct ItemBuscadorGlobal {
     pub audios: String,
     pub tamano: String,
     pub ruta: String,
+    #[serde(default)]
+    pub episodios: Vec<ItemBuscadorGlobal>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

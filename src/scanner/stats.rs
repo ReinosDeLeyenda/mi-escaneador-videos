@@ -1,0 +1,117 @@
+use crate::models::{EstadisticasGraficos, ItemBuscadorGlobal, VideoInfo};
+use crate::web::disco_page::formatear_tamano;
+use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
+use std::collections::BTreeSet;
+
+pub fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
+    let mut stats = EstadisticasGraficos::default();
+    for v in videos {
+        if v.ancho >= 3800 || v.alto >= 2100 {
+            stats.uhd += 1;
+        } else if v.ancho >= 1900 || v.alto >= 1000 {
+            stats.fhd += 1;
+        } else if v.ancho >= 1200 || v.alto >= 700 {
+            stats.hd += 1;
+        } else {
+            stats.otras_calidades += 1;
+        }
+
+        match v.extension.to_lowercase().as_str() {
+            "mkv" => stats.mkv += 1,
+            "mp4" => stats.mp4 += 1,
+            "avi" => stats.avi += 1,
+            _ => stats.otros_formatos += 1,
+        }
+
+        let mut idiomas_unicos = BTreeSet::new();
+        for a in v.audios.split(" / ") {
+            let limpio = a.trim();
+            if !limpio.is_empty() && limpio != "-" && limpio != "Sin audio" {
+                idiomas_unicos.insert(limpio.to_string());
+            }
+        }
+        for lang in idiomas_unicos {
+            *stats.idiomas.entry(lang).or_insert(0) += 1;
+        }
+    }
+    stats
+}
+
+pub fn construir_items_busqueda(
+    videos: &[VideoInfo],
+    es_peliculas: bool,
+) -> Vec<ItemBuscadorGlobal> {
+    let elementos_agrupados = agrupar_videos(videos, es_peliculas);
+    let mut items_busqueda = Vec::with_capacity(elementos_agrupados.len());
+
+    for elem in elementos_agrupados {
+        match elem {
+            ElementoTabla::VideoSuelto(v) => {
+                items_busqueda.push(ItemBuscadorGlobal {
+                    titulo: v.nombre.clone(),
+                    detalle: "Película / Archivo".to_string(),
+                    formato: v.extension.to_uppercase(),
+                    calidad: format!(
+                        "{} ({})",
+                        v.resolucion,
+                        etiqueta_calidad(v.ancho, v.alto)
+                    ),
+                    audios: v.audios.clone(),
+                    tamano: formatear_tamano(v.tamano_mb),
+                    ruta: v.ruta.clone(),
+                    episodios: Vec::new(),
+                });
+            }
+            ElementoTabla::SerieAgrupada {
+                nombre_serie,
+                ruta_carpeta,
+                episodios,
+            } => {
+                let mut cals = BTreeSet::new();
+                let mut fmts = BTreeSet::new();
+                let mut auds = BTreeSet::new();
+                let mut mb_tot = 0.0;
+                let mut eps_busqueda = Vec::with_capacity(episodios.len());
+
+                for ep in &episodios {
+                    let ep_cal = format!(
+                        "{} ({})",
+                        ep.resolucion,
+                        etiqueta_calidad(ep.ancho, ep.alto)
+                    );
+                    cals.insert(etiqueta_calidad(ep.ancho, ep.alto));
+                    fmts.insert(ep.extension.to_uppercase());
+                    for a in ep.audios.split(" / ") {
+                        auds.insert(a.to_string());
+                    }
+                    mb_tot += ep.tamano_mb;
+
+                    eps_busqueda.push(ItemBuscadorGlobal {
+                        titulo: ep.nombre.clone(),
+                        detalle: "Capítulo".to_string(),
+                        formato: ep.extension.to_uppercase(),
+                        calidad: ep_cal,
+                        audios: ep.audios.clone(),
+                        tamano: formatear_tamano(ep.tamano_mb),
+                        ruta: ep.ruta.clone(),
+                        episodios: Vec::new(),
+                    });
+                }
+
+                let unidad = if es_peliculas { "pelis" } else { "episodios" };
+                items_busqueda.push(ItemBuscadorGlobal {
+                    titulo: format!("📁 {}", nombre_serie),
+                    detalle: format!("{} {}", episodios.len(), unidad),
+                    formato: fmts.into_iter().collect::<Vec<_>>().join(" / "),
+                    calidad: cals.into_iter().collect::<Vec<_>>().join(" / "),
+                    audios: auds.into_iter().collect::<Vec<_>>().join(" / "),
+                    tamano: formatear_tamano(mb_tot),
+                    ruta: ruta_carpeta,
+                    episodios: eps_busqueda,
+                });
+            }
+        }
+    }
+
+    items_busqueda
+}
