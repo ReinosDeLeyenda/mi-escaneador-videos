@@ -1,4 +1,4 @@
-﻿use crate::models::{ResumenDisco, VideoInfo};
+use crate::models::{ResumenDisco, VideoInfo};
 use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
@@ -141,7 +141,6 @@ pub fn generar_html_disco(
                     encode_text(&v.audios),
                     encode_text(&v.canales),
                     v.tamano_mb,
-                    encode_text(&v.canales),
                     formatear_tamano(v.tamano_mb),
                     encode_text(&v.ruta)
                 ));
@@ -167,7 +166,9 @@ pub fn generar_html_disco(
                         audios_set.insert(a.to_string());
                     }
                     for c in ep.canales.split(" / ") {
-                        if c != "-" && !c.is_empty() { canales_set.insert(c.to_string()); }
+                        if c != "-" && !c.is_empty() {
+                            canales_set.insert(c.to_string());
+                        }
                     }
                     total_mb_serie += ep.tamano_mb;
                     if ep.pixeles_totales > max_pixeles {
@@ -181,7 +182,11 @@ pub fn generar_html_disco(
                 let calidades_texto = calidades_set.into_iter().collect::<Vec<_>>().join(" / ");
                 let formatos_texto = formatos_set.into_iter().collect::<Vec<_>>().join(" / ");
                 let audios_texto = audios_set.into_iter().collect::<Vec<_>>().join(" / ");
-                let canales_texto = canales_set.into_iter().collect::<Vec<_>>().join(" / ");
+                let canales_texto = if canales_set.is_empty() {
+                    "-".to_string()
+                } else {
+                    canales_set.into_iter().collect::<Vec<_>>().join(" / ")
+                };
                 let badge_nuevo = if tiene_nuevos {
                     "<span class=\"badge-nuevo\">NUEVOS</span>"
                 } else {
@@ -195,6 +200,7 @@ pub fn generar_html_disco(
                     id_det,
                     encode_text(&calidades_texto),
                     encode_text(&audios_texto),
+                    encode_text(&canales_texto),
                     id_det,
                     id_det,
                     encode_text(nombre_serie),
@@ -205,6 +211,7 @@ pub fn generar_html_disco(
                     max_pixeles,
                     encode_text(&calidades_texto),
                     encode_text(&audios_texto),
+                    encode_text(&canales_texto),
                     total_mb_serie,
                     formatear_tamano(total_mb_serie),
                     encode_text(ruta_carpeta)
@@ -226,12 +233,14 @@ pub fn generar_html_disco(
                         "<tr data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\"><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{} <small style=\"color:#64748b;\">({})</small></td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
                         encode_text(ep_cal),
                         encode_text(&ep.audios),
+                        encode_text(&ep.canales),
                         encode_text(&ep.nombre),
                         ep_nuevo,
                         encode_text(&ep.extension.to_uppercase()),
                         encode_text(&ep.resolucion),
                         ep_cal,
                         encode_text(&ep.audios),
+                        encode_text(&ep.canales),
                         ep.tamano_mb,
                         encode_text(&ep.ruta)
                     ));
@@ -245,7 +254,6 @@ pub fn generar_html_disco(
     let pie_html = format!("</tbody></table><script>{}</script></body></html>", JS);
 
     if modo_php {
-        // En modo hosting capado: guardamos las filas pesadas en .txt y el contenedor ligero en .php
         let archivo_txt = format!("reporte_{}.txt", resumen.id_disco);
         fs::write(&archivo_txt, &filas_tabla)?;
 
