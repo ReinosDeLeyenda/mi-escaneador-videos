@@ -1,7 +1,15 @@
-use std::collections::BTreeSet;
-
 pub fn normalizar_codigo_idioma(codigo: &str) -> String {
-    match codigo.trim().to_lowercase().as_str() {
+    let limpio = codigo.trim().to_lowercase();
+    if limpio.is_empty() || limpio == "und" {
+        return "Sin idioma".to_string();
+    }
+
+    // Si trae etiquetas técnicas como "1.[SPA][640KBPS...]" o "2.AVI AUDIO #1"
+    if let Some(deducido) = deducir_desde_titulo_pista(&limpio) {
+        return deducido;
+    }
+
+    match limpio.as_str() {
         "spa" | "es" | "esp" | "cas" | "spanish" | "castellano" | "español" | "espanol" => {
             "ESP".to_string()
         }
@@ -18,8 +26,7 @@ pub fn normalizar_codigo_idioma(codigo: &str) -> String {
         "kor" | "ko" | "korean" | "coreano" => "COR".to_string(),
         "chi" | "zho" | "zh" | "chinese" | "chino" => "CHI".to_string(),
         "rus" | "ru" | "russian" | "ruso" => "RUS".to_string(),
-        "und" | "" => "Sin idioma".to_string(),
-        otro => otro.to_uppercase(),
+        _ => "Sin idioma".to_string(),
     }
 }
 
@@ -28,47 +35,75 @@ pub fn deducir_desde_titulo_pista(titulo_pista: &str) -> Option<String> {
     if lower.is_empty() {
         return None;
     }
-    if lower.contains("latino") || lower.contains("419") {
+
+    // Extraer tokens limpios para detectar "[SPA]", "[ENG]", "[JPN]", etc. sin confundir "48,0KHZ" o "AC3"
+    let tokens = extraer_tokens(&lower);
+
+    if lower.contains("latino") || lower.contains("419") || tokens.iter().any(|t| t == "lat") {
         return Some("LAT".to_string());
     }
     if lower.contains("castellano")
         || lower.contains("español")
         || lower.contains("espanol")
         || lower.contains("spanish")
+        || tokens.iter().any(|t| matches!(t.as_str(), "spa" | "esp" | "cas"))
     {
         return Some("ESP".to_string());
     }
-    if lower.contains("english") || lower.contains("inglés") || lower.contains("ingles") {
+    if lower.contains("english")
+        || lower.contains("inglés")
+        || lower.contains("ingles")
+        || tokens.iter().any(|t| matches!(t.as_str(), "eng"))
+    {
         return Some("ENG".to_string());
     }
-    if lower.contains("japanese") || lower.contains("japonés") || lower.contains("japones") {
+    if lower.contains("japanese")
+        || lower.contains("japonés")
+        || lower.contains("japones")
+        || tokens.iter().any(|t| matches!(t.as_str(), "jpn" | "jap"))
+    {
         return Some("JAP".to_string());
     }
-    if lower.contains("euskera") || lower.contains("euskara") || lower.contains("basque") {
+    if lower.contains("euskera")
+        || lower.contains("euskara")
+        || lower.contains("basque")
+        || tokens.iter().any(|t| matches!(t.as_str(), "eus" | "eusk" | "baq"))
+    {
         return Some("EUS".to_string());
     }
-    if lower.contains("catal") {
+    if lower.contains("catal") || tokens.iter().any(|t| t == "cat") {
         return Some("CAT".to_string());
     }
-    if lower.contains("galego") || lower.contains("gallego") {
+    if lower.contains("galego") || lower.contains("gallego") || tokens.iter().any(|t| t == "gal" || t == "glg") {
         return Some("GAL".to_string());
     }
-    if lower.contains("french") || lower.contains("francés") || lower.contains("frances") {
+    if lower.contains("french")
+        || lower.contains("francés")
+        || lower.contains("frances")
+        || tokens.iter().any(|t| matches!(t.as_str(), "fra" | "fre"))
+    {
         return Some("FRA".to_string());
     }
-    if lower.contains("german") || lower.contains("alemán") || lower.contains("aleman") {
+    if lower.contains("german")
+        || lower.contains("alemán")
+        || lower.contains("aleman")
+        || tokens.iter().any(|t| matches!(t.as_str(), "ger" | "deu"))
+    {
         return Some("ALE".to_string());
     }
-    if lower.contains("italian") || lower.contains("italiano") {
+    if lower.contains("italian") || lower.contains("italiano") || tokens.iter().any(|t| t == "ita") {
         return Some("ITA".to_string());
     }
-    if lower.contains("portugu") {
+    if lower.contains("portugu") || tokens.iter().any(|t| t == "por") {
         return Some("POR".to_string());
     }
-    if lower.contains("korean") || lower.contains("coreano") {
+    if lower.contains("korean") || lower.contains("coreano") || tokens.iter().any(|t| t == "kor") {
         return Some("COR".to_string());
     }
-    if lower.contains("russian") || lower.contains("ruso") {
+    if lower.contains("chinese") || lower.contains("chino") || tokens.iter().any(|t| matches!(t.as_str(), "chi" | "zho")) {
+        return Some("CHI".to_string());
+    }
+    if lower.contains("russian") || lower.contains("ruso") || tokens.iter().any(|t| t == "rus") {
         return Some("RUS".to_string());
     }
     None
