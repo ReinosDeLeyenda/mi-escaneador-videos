@@ -557,7 +557,7 @@ function activarQuesitoLista(tipo, selId, valor) {
     crearSelect("filtroGlobalDisco", opcDiscos);
     crearSelect("filtroGlobalFormato", [
         ["", "\uD83D\uDCFC Todos los formatos"],
-        ["mkv", "MKV"], ["mp4", "MP4"], ["avi", "AVI"], ["otros", "Otros (OGM...)"]
+        ["mkv", "MKV"], ["mp4", "MP4"], ["avi", "AVI"], ["flv", "FLV"], ["mov", "MOV"], ["wmv", "WMV"], ["webm", "WEBM"], ["otros", "Otros (todos los dem\u00E1s)"]
     ]);
 
     const opcCodec = [["", "\uD83C\uDF9E Todos los c\u00F3decs"]];

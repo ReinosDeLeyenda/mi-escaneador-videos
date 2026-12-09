@@ -503,7 +503,7 @@ impl eframe::App for VideoScannerApp {
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Escaneador de Vídeos (AVI / MP4 / MKV / OGM)");
+            ui.heading("Escaneador de V\u{ED}deos");
             ui.add_space(6.0);
 
             ui.horizontal_wrapped(|ui| {

@@ -50,11 +50,41 @@ fn debe_entrar_en_carpeta(entry: &DirEntry, excluidas_usuario: &HashSet<PathBuf>
 }
 
 pub fn es_video_valido(path: &Path) -> bool {
-    if let Some(ext) = path.extension() {
-        let ext_str = ext.to_string_lossy().to_lowercase();
-        return matches!(ext_str.as_str(), "avi" | "mp4" | "mkv" | "ogm");
+    let Some(ext) = path.extension() else {
+        return false;
+    };
+    let ext_str = ext.to_string_lossy().to_lowercase();
+
+    let conocido = matches!(
+        ext_str.as_str(),
+        // Habituales
+        "avi" | "mp4" | "mkv" | "ogm"
+            // Flash
+            | "flv" | "f4v"
+            // Apple, Microsoft y Real
+            | "mov" | "qt" | "wmv" | "asf" | "rm" | "rmvb"
+            // MPEG y derivados
+            | "mpg" | "mpeg" | "mpe" | "m1v" | "m2v" | "m4v" | "vob"
+            // Transport stream y camaras
+            | "ts" | "mts" | "m2ts"
+            // Web, movil y otros
+            | "webm" | "ogv" | "3gp" | "3g2" | "divx" | "mxf" | "dv"
+    );
+    if !conocido {
+        return false;
     }
-    false
+
+    match ext_str.as_str() {
+        // .ts tambien es TypeScript: se exige un tamano minimo razonable para un video
+        "ts" => path.metadata().map(|m| m.len() >= 1_000_000).unwrap_or(false),
+        // Los VOB de una carpeta de DVD (VIDEO_TS) son fragmentos, no se listan
+        "vob" => !path.components().any(|c| {
+            c.as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case("video_ts")
+        }),
+        _ => true,
+    }
 }
 
 /// Hilos para analizar videos (0 = automatico: todos los nucleos logicos). Lo fija la interfaz.
