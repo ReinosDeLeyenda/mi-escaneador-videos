@@ -27,6 +27,8 @@ pub struct ConfiguracionApp {
     #[serde(default)]
     pub auto_al_iniciar: bool,
     #[serde(default)]
+    pub auto_subir: bool,
+    #[serde(default)]
     pub ftp_host: String,
     #[serde(default)]
     pub ftp_usuario: String,

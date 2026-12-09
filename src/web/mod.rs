@@ -17,6 +17,8 @@ pub fn ruta_web(nombre: &str) -> PathBuf {
     PathBuf::from(DIR_WEB).join(nombre)
 }
 
+pub static CAMBIOS_WEB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 static ESCRITOS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Escribe el archivo solo si su contenido ha cambiado; si es identico no lo toca
@@ -44,6 +46,7 @@ pub fn escribir_si_cambia<P: AsRef<std::path::Path>, C: AsRef<[u8]>>(
     }
 
     std::fs::write(ruta, nuevo)?;
+    CAMBIOS_WEB.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(true)
 }
 
@@ -66,7 +69,9 @@ pub fn limpiar_catalogos_obsoletos() {
                 && (nombre.ends_with(".js") || nombre.ends_with(".txt"))
                 && !vigentes.iter().any(|v| v == nombre)
             {
-                let _ = std::fs::remove_file(&path);
+                if std::fs::remove_file(&path).is_ok() {
+                    CAMBIOS_WEB.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
             }
         }
     }

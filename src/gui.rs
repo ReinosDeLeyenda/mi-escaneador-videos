@@ -18,6 +18,11 @@ struct AjustesAuto {
     minimo_videos: usize,
     modo_php: bool,
     objetivos: Vec<ObjetivoEscaneo>,
+    auto_subir: bool,
+    ftp_host: String,
+    ftp_usuario: String,
+    ftp_clave: String,
+    ftp_carpeta: String,
 }
 
 pub struct VideoScannerApp {
@@ -30,6 +35,7 @@ pub struct VideoScannerApp {
     auto_escaneo: bool,
     auto_minutos: u32,
     auto_al_iniciar: bool,
+    auto_subir: bool,
     ajustes_auto: Arc<Mutex<AjustesAuto>>,
     ftp_host: String,
     ftp_usuario: String,
@@ -40,6 +46,40 @@ pub struct VideoScannerApp {
 }
 
 static SALIENDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn subir_si_procede(
+    cambios_antes: usize,
+    ajustes: &Arc<Mutex<AjustesAuto>>,
+    modo_php: bool,
+    estado_ftp: &Arc<Mutex<EstadoFtp>>,
+    ctx: &egui::Context,
+) {
+    if crate::web::CAMBIOS_WEB.load(std::sync::atomic::Ordering::SeqCst) <= cambios_antes {
+        return;
+    }
+    let datos = ajustes.lock().ok().map(|aj| {
+        (
+            aj.auto_subir,
+            aj.ftp_host.clone(),
+            aj.ftp_usuario.clone(),
+            aj.ftp_clave.clone(),
+            aj.ftp_carpeta.clone(),
+        )
+    });
+    if let Some((true, host, usuario, clave, carpeta)) = datos {
+        if !host.trim().is_empty() && !usuario.trim().is_empty() {
+            ejecutar_subida_ftp(
+                host,
+                usuario,
+                clave,
+                carpeta,
+                modo_php,
+                Arc::clone(estado_ftp),
+                ctx.clone(),
+            );
+        }
+    }
+}
 
 fn hwnd_ventana() -> windows_sys::Win32::Foundation::HWND {
     let titulo: Vec<u16> = "Escaneador de V\u{ED}deos\0".encode_utf16().collect();
@@ -138,6 +178,7 @@ impl VideoScannerApp {
                 .filter(|m| *m >= 5)
                 .unwrap_or(360),
             auto_al_iniciar: config_guardada.as_ref().map(|c| c.auto_al_iniciar).unwrap_or(false),
+            auto_subir: config_guardada.as_ref().map(|c| c.auto_subir).unwrap_or(false),
             ajustes_auto: Arc::new(Mutex::new(AjustesAuto::default())),
             ftp_host,
             ftp_usuario,
@@ -287,7 +328,9 @@ impl VideoScannerApp {
                 }
                 ctx_hilo.request_repaint();
 
+                let cambios_antes = crate::web::CAMBIOS_WEB.load(std::sync::atomic::Ordering::SeqCst);
                 ejecutar_escaneo(objetivos, minimo, modo_php, Arc::clone(&estado), ctx_hilo.clone());
+                subir_si_procede(cambios_antes, &ajustes, modo_php, &estado_ftp, &ctx_hilo);
 
                 proximo = Some(std::time::Instant::now() + intervalo);
             }
@@ -391,6 +434,7 @@ impl VideoScannerApp {
             auto_escaneo: self.auto_escaneo,
             auto_minutos: self.auto_minutos,
             auto_al_iniciar: self.auto_al_iniciar,
+            auto_subir: self.auto_subir,
             ftp_host: self.ftp_host.clone(),
             ftp_usuario: self.ftp_usuario.clone(),
             ftp_clave: self.ftp_clave.clone(),
@@ -540,6 +584,12 @@ impl eframe::App for VideoScannerApp {
                         );
                         ui.checkbox(&mut self.auto_al_iniciar, "Tambi\u{E9}n al abrir la app");
                     });
+                    ui.add_space(2.0);
+                    ui.checkbox(
+                        &mut self.auto_subir,
+                        "Subir al servidor autom\u{E1}ticamente si hay novedades",
+                    )
+                    .on_hover_text("Tras un escaneo con cambios (autom\u{E1}tico o manual) sube solo las p\u{E1}ginas modificadas. Usa los datos de subida de m\u{E1}s abajo.");
 
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new("Subida al servidor").strong());
@@ -628,6 +678,11 @@ impl eframe::App for VideoScannerApp {
                 aj.al_iniciar = self.auto_al_iniciar;
                 aj.minimo_videos = self.minimo_videos;
                 aj.modo_php = self.modo_php;
+                aj.auto_subir = self.auto_subir;
+                aj.ftp_host = self.ftp_host.clone();
+                aj.ftp_usuario = self.ftp_usuario.clone();
+                aj.ftp_clave = self.ftp_clave.clone();
+                aj.ftp_carpeta = self.ftp_carpeta.clone();
                 aj.objetivos = seleccionados.clone();
             }
 
@@ -665,16 +720,20 @@ impl eframe::App for VideoScannerApp {
                         let estado_clon = Arc::clone(&self.estado);
                         let ctx_clon = ctx.clone();
                         let min_vid = self.minimo_videos;
+                        let ajustes_post = Arc::clone(&self.ajustes_auto);
+                        let estado_ftp_post = Arc::clone(&self.estado_ftp);
                         let modo_php = self.modo_php;
 
                         thread::spawn(move || {
+                            let cambios_antes = crate::web::CAMBIOS_WEB.load(std::sync::atomic::Ordering::SeqCst);
                             ejecutar_escaneo(
                                 seleccionados,
                                 min_vid,
                                 modo_php,
                                 estado_clon,
-                                ctx_clon,
+                                ctx_clon.clone(),
                             );
+                            subir_si_procede(cambios_antes, &ajustes_post, modo_php, &estado_ftp_post, &ctx_clon);
                         });
                     }
                 });
