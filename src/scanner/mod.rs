@@ -80,6 +80,7 @@ pub fn ejecutar_escaneo(
     let cache_estaba_vacia = cache.entradas.is_empty();
     let mut hubo_nuevos_en_cache = false;
     let mut algun_escaneo_exitoso = false;
+    let mut total_nuevos = 0_usize;
 
     for (idx, obj) in objetivos.iter().enumerate() {
         {
@@ -289,6 +290,9 @@ pub fn ejecutar_escaneo(
                 .collect()
         };
 
+        let num_novedades = novedades.len();
+        total_nuevos += num_novedades;
+
         let items_busqueda = construir_items_busqueda(&videos_encontrados, obj.es_peliculas);
 
         let resumen = ResumenDisco {
@@ -314,7 +318,7 @@ pub fn ejecutar_escaneo(
                     historial.insert(obj.id_limpio.clone(), resumen.clone());
                     format!(
                         "Completado: {} vídeos ({} de caché, {} nuevos) -> {}",
-                        resumen.total_videos, num_cacheados, num_nuevos, archivo_html
+                        resumen.total_videos, num_cacheados, num_novedades, archivo_html
                     )
                 }
                 Err(e) => format!("Error al guardar reporte: {}", e),
@@ -355,9 +359,14 @@ pub fn ejecutar_escaneo(
     } else {
         match generar_indice(&todos_los_discos, archivo_indice, modo_php) {
             Ok(_) => {
+                let texto_nuevos = if cache_estaba_vacia {
+                    "Primer escaneo: no hay novedades que mostrar.".to_string()
+                } else {
+                    format!("V\u{ED}deos nuevos encontrados: {}.", total_nuevos)
+                };
                 st.mensaje_final = Some(format!(
-                    "¡Proceso finalizado! Índice maestro guardado en '{}'.",
-                    archivo_indice
+                    "\u{A1}Proceso finalizado! {} \u{CD}ndice maestro guardado en '{}'.",
+                    texto_nuevos, archivo_indice
                 ));
                 st.indice_generado = true;
             }
