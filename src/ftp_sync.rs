@@ -1,6 +1,8 @@
 use eframe::egui;
 use ssh2::{CheckResult, KnownHostFileKind, Session};
+use std::collections::HashMap;
 use std::fs;
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -9,6 +11,8 @@ use std::sync::{Arc, Mutex};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const ARCHIVO_KNOWN_HOSTS: &str = "known_hosts_scanner.txt";
+const ARCHIVO_MANIFIESTO: &str = "subidos_manifest.json";
+const TAM_BUFFER_SFTP: usize = 512 * 1024;
 
 #[derive(Clone, Default)]
 pub struct EstadoFtp {
@@ -53,6 +57,39 @@ fn listar_archivos_web(modo_php: bool) -> Vec<PathBuf> {
 
     archivos.sort();
     archivos
+}
+
+// ---------------------------------------------------------------------------
+// Registro de lo ya subido: solo se suben los archivos que han cambiado
+// ---------------------------------------------------------------------------
+
+type Manifiesto = HashMap<String, String>;
+
+fn cargar_manifiesto() -> Manifiesto {
+    fs::read_to_string(ARCHIVO_MANIFIESTO)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+fn guardar_manifiesto(m: &Manifiesto) {
+    if let Ok(json) = serde_json::to_string_pretty(m) {
+        let _ = fs::write(ARCHIVO_MANIFIESTO, json);
+    }
+}
+
+fn huella_archivo(path: &Path) -> Option<String> {
+    let datos = fs::read(path).ok()?;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in &datos {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Some(format!("{}:{:016x}", datos.len(), h))
+}
+
+fn clave_manifiesto(destino: &str, nombre: &str) -> String {
+    format!("{}|{}", destino, nombre)
 }
 
 // ---------------------------------------------------------------------------
@@ -146,6 +183,8 @@ fn conectar_sftp(host: &str, puerto: u16, usuario: &str, clave: &str) -> Result<
     let mut sess = Session::new().map_err(|e| e.to_string())?;
     sess.set_tcp_stream(tcp);
     sess.set_timeout(30_000);
+    // Compresion zlib del tunel SSH (si el servidor no la admite, se sube sin comprimir)
+    sess.set_compress(true);
     sess.handshake()
         .map_err(|e| format!("Fallo en el handshake SSH: {}", e))?;
 
@@ -186,12 +225,24 @@ fn crear_directorios_remotos(sftp: &ssh2::Sftp, ruta: &str) -> Result<(), String
 }
 
 fn subir_archivo_sftp(sftp: &ssh2::Sftp, local: &Path, remoto: &str) -> Result<(), String> {
-    let mut origen = fs::File::open(local).map_err(|e| format!("No se pudo abrir el archivo: {}", e))?;
+    let mut origen =
+        fs::File::open(local).map_err(|e| format!("No se pudo abrir el archivo: {}", e))?;
     let mut destino = sftp
         .create(Path::new(remoto))
         .map_err(|e| format!("No se pudo crear {}: {}", remoto, e))?;
-    std::io::copy(&mut origen, &mut destino)
-        .map_err(|e| format!("Fallo al transferir: {}", e))?;
+
+    let mut buffer = vec![0_u8; TAM_BUFFER_SFTP];
+    loop {
+        let leidos = origen
+            .read(&mut buffer)
+            .map_err(|e| format!("Fallo al leer el archivo: {}", e))?;
+        if leidos == 0 {
+            break;
+        }
+        destino
+            .write_all(&buffer[..leidos])
+            .map_err(|e| format!("Fallo al transferir: {}", e))?;
+    }
     Ok(())
 }
 
@@ -246,8 +297,11 @@ fn subir_por_sftp(
         return;
     }
 
+    let destino_id = format!("sftp://{}:{}/{}", host, puerto, carpeta);
+    let mut manifiesto = cargar_manifiesto();
     let total = archivos.len();
     let mut subidos = 0_usize;
+    let mut omitidos = 0_usize;
 
     for (idx, archivo) in archivos.iter().enumerate() {
         let nombre = archivo
@@ -258,23 +312,48 @@ fn subir_por_sftp(
         {
             let mut st = estado_ftp.lock().unwrap();
             st.actual = idx + 1;
-            st.mensaje = format!("Subiendo ({}/{}) {}...", idx + 1, total, nombre);
+            st.mensaje = format!("Comprobando ({}/{}) {}...", idx + 1, total, nombre);
         }
         ctx.request_repaint();
 
         let remoto = unir_ruta(&carpeta, nombre);
+        let huella = huella_archivo(archivo).unwrap_or_default();
+        let clave_m = clave_manifiesto(&destino_id, nombre);
+        let tam_local = fs::metadata(archivo).map(|m| m.len()).unwrap_or(0);
+        let tam_remoto = sftp.stat(Path::new(&remoto)).ok().and_then(|s| s.size);
+
+        if !huella.is_empty()
+            && tam_remoto == Some(tam_local)
+            && manifiesto.get(&clave_m) == Some(&huella)
+        {
+            omitidos += 1;
+            continue;
+        }
+
+        {
+            let mut st = estado_ftp.lock().unwrap();
+            st.mensaje = format!("Subiendo ({}/{}) {}...", idx + 1, total, nombre);
+        }
+        ctx.request_repaint();
+
         if let Err(e) = subir_archivo_sftp(&sftp, archivo, &remoto) {
+            guardar_manifiesto(&manifiesto);
             fallo(format!("Error subiendo {}: {}", nombre, e));
             return;
+        }
+        if !huella.is_empty() {
+            manifiesto.insert(clave_m, huella);
         }
         subidos += 1;
     }
 
+    guardar_manifiesto(&manifiesto);
+
     let mut st = estado_ftp.lock().unwrap();
     st.subiendo = false;
     st.mensaje = format!(
-        "\u{2705} \u{00A1}Subida completada! {} archivos actualizados en el servidor.",
-        subidos
+        "\u{2705} \u{00A1}Subida completada! {} subidos, {} sin cambios.",
+        subidos, omitidos
     );
     ctx.request_repaint();
 }
@@ -343,13 +422,25 @@ pub fn ejecutar_subida_ftp(
     };
 
     let credenciales = format!("{}:{}", usuario.trim(), clave);
+    let mut manifiesto = cargar_manifiesto();
     let mut subidos = 0_usize;
+    let mut omitidos = 0_usize;
 
     for (idx, archivo) in archivos.iter().enumerate() {
         let nombre_archivo = archivo
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
+
+        let huella = huella_archivo(archivo).unwrap_or_default();
+        let clave_m = clave_manifiesto(&ruta_remota_base, nombre_archivo);
+
+        if !huella.is_empty() && manifiesto.get(&clave_m) == Some(&huella) {
+            omitidos += 1;
+            let mut st = estado_ftp.lock().unwrap();
+            st.actual = idx + 1;
+            continue;
+        }
 
         {
             let mut st = estado_ftp.lock().unwrap();
@@ -382,9 +473,13 @@ pub fn ejecutar_subida_ftp(
 
         match resultado {
             Ok(out) if out.status.success() => {
+                if !huella.is_empty() {
+                    manifiesto.insert(clave_m, huella);
+                }
                 subidos += 1;
             }
             Ok(out) => {
+                guardar_manifiesto(&manifiesto);
                 let err = String::from_utf8_lossy(&out.stderr);
                 let detalle = err.lines().next().unwrap_or("Error FTP desconocido").trim();
                 let mut st = estado_ftp.lock().unwrap();
@@ -394,6 +489,7 @@ pub fn ejecutar_subida_ftp(
                 return;
             }
             Err(e) => {
+                guardar_manifiesto(&manifiesto);
                 let mut st = estado_ftp.lock().unwrap();
                 st.subiendo = false;
                 st.mensaje = format!("\u{274C} No se pudo ejecutar curl.exe: {}", e);
@@ -403,11 +499,13 @@ pub fn ejecutar_subida_ftp(
         }
     }
 
+    guardar_manifiesto(&manifiesto);
+
     let mut st = estado_ftp.lock().unwrap();
     st.subiendo = false;
     st.mensaje = format!(
-        "\u{2705} \u{00A1}Subida completada! {} archivos actualizados en el servidor.",
-        subidos
+        "\u{2705} \u{00A1}Subida completada! {} subidos, {} sin cambios.",
+        subidos, omitidos
     );
     ctx.request_repaint();
 }
