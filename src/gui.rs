@@ -16,6 +16,7 @@ pub struct VideoScannerApp {
     modo_php: bool,
     mostrar_panel_ftp: bool,
     bandeja: Option<tray_icon::TrayIcon>,
+    cerrar_a_bandeja: bool,
     ftp_host: String,
     ftp_usuario: String,
     ftp_clave: String,
@@ -23,6 +24,8 @@ pub struct VideoScannerApp {
     estado: Arc<Mutex<EstadoCompartido>>,
     estado_ftp: Arc<Mutex<EstadoFtp>>,
 }
+
+static SALIENDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn hwnd_ventana() -> windows_sys::Win32::Foundation::HWND {
     let titulo: Vec<u16> = "Escaneador de V\u{ED}deos\0".encode_utf16().collect();
@@ -57,6 +60,7 @@ fn ocultar_ventana() {
 }
 
 fn cerrar_ventana() {
+    SALIENDO.store(true, std::sync::atomic::Ordering::SeqCst);
     use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
     let hwnd = hwnd_ventana();
     if (hwnd as usize) != 0 {
@@ -91,6 +95,10 @@ impl VideoScannerApp {
             .as_ref()
             .map(|c| c.modo_hosting_php)
             .unwrap_or(false);
+        let cerrar_a_bandeja = config_guardada
+            .as_ref()
+            .map(|c| c.cerrar_a_bandeja)
+            .unwrap_or(true);
         let (ftp_host, ftp_usuario, ftp_clave, ftp_carpeta) = if let Some(cfg) = &config_guardada {
             (
                 cfg.ftp_host.clone(),
@@ -108,6 +116,7 @@ impl VideoScannerApp {
             modo_php,
             mostrar_panel_ftp: false,
             bandeja: None,
+            cerrar_a_bandeja,
             ftp_host,
             ftp_usuario,
             ftp_clave,
@@ -266,6 +275,7 @@ impl VideoScannerApp {
             etiquetas_personalizadas,
             discos_peliculas,
             modo_hosting_php: self.modo_php,
+            cerrar_a_bandeja: self.cerrar_a_bandeja,
             ftp_host: self.ftp_host.clone(),
             ftp_usuario: self.ftp_usuario.clone(),
             ftp_clave: self.ftp_clave.clone(),
@@ -320,6 +330,15 @@ impl eframe::App for VideoScannerApp {
         let subiendo_ftp = self.estado_ftp.lock().unwrap().subiendo;
         let ocupado = en_ejecucion || subiendo_ftp;
 
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.cerrar_a_bandeja
+            && self.bandeja.is_some()
+            && !SALIENDO.load(std::sync::atomic::Ordering::SeqCst)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ocultar_ventana();
+        }
+
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("Escaneador de Vídeos (AVI / MP4 / MKV / OGM)");
             ui.add_space(6.0);
@@ -362,7 +381,7 @@ impl eframe::App for VideoScannerApp {
                 });
 
                 if ui
-                    .button("\u{2796} Minimizar a la bandeja")
+                    .button("Minimizar a la bandeja")
                     .on_hover_text("Oculta la ventana y deja un icono junto al reloj. El escaneo y la subida siguen en segundo plano.")
                     .clicked()
                 {
@@ -386,6 +405,11 @@ impl eframe::App for VideoScannerApp {
                         "\u{1F418} Modo hosting PHP (PHP + TXT + JS en lugar de HTML + JS)",
                     )
                     .on_hover_text("Para hostings que limitan los archivos HTML/PHP a 1 MB");
+                    ui.checkbox(
+                        &mut self.cerrar_a_bandeja,
+                        "Al pulsar la X, minimizar a la bandeja en lugar de cerrar",
+                    )
+                    .on_hover_text("Para cerrar del todo usa Salir en el men\u{FA} del icono de la bandeja");
 
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new("Subida al servidor").strong());

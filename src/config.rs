@@ -18,6 +18,8 @@ pub struct ConfiguracionApp {
     pub discos_peliculas: HashSet<String>,
     #[serde(default)]
     pub modo_hosting_php: bool,
+    #[serde(default = "valor_true")]
+    pub cerrar_a_bandeja: bool,
     #[serde(default)]
     pub ftp_host: String,
     #[serde(default)]
@@ -26,6 +28,10 @@ pub struct ConfiguracionApp {
     pub ftp_clave: String,
     #[serde(default)]
     pub ftp_carpeta: String,
+}
+
+fn valor_true() -> bool {
+    true
 }
 
 impl ConfiguracionApp {
