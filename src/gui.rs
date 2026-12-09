@@ -24,11 +24,51 @@ pub struct VideoScannerApp {
     estado_ftp: Arc<Mutex<EstadoFtp>>,
 }
 
+fn hwnd_ventana() -> windows_sys::Win32::Foundation::HWND {
+    let titulo: Vec<u16> = "Escaneador de V\u{ED}deos\0".encode_utf16().collect();
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW(std::ptr::null(), titulo.as_ptr())
+    }
+}
+
 fn restaurar_ventana(ctx: &egui::Context) {
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+    let hwnd = hwnd_ventana();
+    if (hwnd as usize) != 0 {
+        unsafe {
+            ShowWindow(hwnd, SW_SHOW);
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+        }
+    }
     ctx.request_repaint();
+}
+
+fn ocultar_ventana() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+    let hwnd = hwnd_ventana();
+    if (hwnd as usize) != 0 {
+        unsafe {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
+fn cerrar_ventana() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+    let hwnd = hwnd_ventana();
+    if (hwnd as usize) != 0 {
+        unsafe {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+    }
+    // Si la ventana no llega a cerrarse, se fuerza la salida para no dejar el proceso colgado
+    thread::spawn(|| {
+        thread::sleep(std::time::Duration::from_secs(5));
+        std::process::exit(0);
+    });
 }
 
 fn sanitizar_id(texto: &str) -> String {
@@ -118,8 +158,7 @@ impl VideoScannerApp {
                         restaurar_ventana(&ctx_hilo);
                     } else if ev.id == id_salir {
                         restaurar_ventana(&ctx_hilo);
-                        ctx_hilo.send_viewport_cmd(egui::ViewportCommand::Close);
-                        ctx_hilo.request_repaint();
+                        cerrar_ventana();
                     }
                 }
                 while let Ok(ev) = eventos_icono.try_recv() {
@@ -328,7 +367,7 @@ impl eframe::App for VideoScannerApp {
                     .clicked()
                 {
                     if self.bandeja.is_some() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                        ocultar_ventana();
                     } else {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                     }
