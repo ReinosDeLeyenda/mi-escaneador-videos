@@ -30,6 +30,12 @@ pub struct VideoScannerApp {
     minimo_videos: usize,
     modo_php: bool,
     mostrar_panel_ftp: bool,
+    carpetas_red: Vec<String>,
+    entrada_carpeta_red: String,
+    mensaje_carpeta_red: String,
+    mostrar_panel_red: bool,
+    resultado_red: Arc<Mutex<Option<(String, bool)>>>,
+    comprobando_red: bool,
     bandeja: Option<tray_icon::TrayIcon>,
     cerrar_a_bandeja: bool,
     auto_escaneo: bool,
@@ -175,6 +181,24 @@ fn unidades_de_red() -> Vec<(std::path::PathBuf, String)> {
     lista
 }
 
+/// Valida y normaliza una ruta de red del tipo \\servidor\recurso[\carpeta]
+fn normalizar_ruta_red(texto: &str) -> Result<String, String> {
+    let limpio = texto.trim().trim_matches('"').trim().replace('/', "\\");
+    let limpio = limpio.trim_end_matches('\\').to_string();
+    if !limpio.starts_with("\\\\") {
+        return Err("La ruta debe empezar por \\\\ (por ejemplo \\\\servidor\\recurso).".to_string());
+    }
+    let partes = limpio
+        .trim_start_matches('\\')
+        .split('\\')
+        .filter(|p| !p.is_empty())
+        .count();
+    if partes < 2 {
+        return Err("Indica servidor y recurso: \\\\servidor\\recurso".to_string());
+    }
+    Ok(limpio)
+}
+
 fn sanitizar_id(texto: &str) -> String {
     texto
         .chars()
@@ -215,6 +239,15 @@ impl VideoScannerApp {
             minimo_videos: minimo,
             modo_php,
             mostrar_panel_ftp: false,
+            carpetas_red: config_guardada
+                .as_ref()
+                .map(|c| c.carpetas_red.clone())
+                .unwrap_or_default(),
+            entrada_carpeta_red: String::new(),
+            mensaje_carpeta_red: String::new(),
+            mostrar_panel_red: false,
+            resultado_red: Arc::new(Mutex::new(None)),
+            comprobando_red: false,
             bandeja: None,
             cerrar_a_bandeja,
             auto_escaneo: config_guardada.as_ref().map(|c| c.auto_escaneo).unwrap_or(false),
@@ -384,6 +417,47 @@ impl VideoScannerApp {
         });
     }
 
+    fn nodo_carpeta_red(ruta_red: &str, config: Option<&ConfiguracionApp>) -> NodoDirectorio {
+        let id_disco = format!("red_{}", sanitizar_id(ruta_red));
+        let clave_unica = format!("{}_", id_disco);
+        let heuristica_pelis = ruta_red.to_lowercase().contains("peli");
+
+        let (marcada, excluidas, etiqueta_user, es_pelis) = if let Some(cfg) = config {
+            let et = cfg
+                .etiquetas_personalizadas
+                .get(&clave_unica)
+                .cloned()
+                .unwrap_or_default();
+            let conocida = cfg.discos_activos.contains(&clave_unica)
+                || cfg.discos_peliculas.contains(&clave_unica);
+            let pelis = if conocida {
+                cfg.discos_peliculas.contains(&clave_unica)
+            } else {
+                heuristica_pelis
+            };
+            (
+                cfg.discos_activos.contains(&clave_unica),
+                cfg.carpetas_excluidas.clone(),
+                et,
+                pelis,
+            )
+        } else {
+            (false, HashSet::new(), String::new(), heuristica_pelis)
+        };
+
+        NodoDirectorio::nuevo_disco(
+            clave_unica,
+            id_disco,
+            ruta_red.to_string(),
+            String::new(),
+            etiqueta_user,
+            es_pelis,
+            std::path::PathBuf::from(ruta_red),
+            marcada,
+            excluidas,
+        )
+    }
+
     fn cargar_discos(config: Option<&ConfiguracionApp>) -> Vec<NodoDirectorio> {
         let mut nodos = Vec::new();
         let disks = Disks::new_with_refreshed_list();
@@ -454,6 +528,12 @@ impl VideoScannerApp {
             ));
         }
 
+        if let Some(cfg) = config {
+            for ruta_red in &cfg.carpetas_red {
+                nodos.push(Self::nodo_carpeta_red(ruta_red, Some(cfg)));
+            }
+        }
+
         nodos
     }
 
@@ -495,6 +575,7 @@ impl VideoScannerApp {
             etiquetas_personalizadas,
             discos_peliculas,
             modo_hosting_php: self.modo_php,
+            carpetas_red: self.carpetas_red.clone(),
             cerrar_a_bandeja: self.cerrar_a_bandeja,
             auto_escaneo: self.auto_escaneo,
             auto_minutos: self.auto_minutos,
@@ -554,6 +635,29 @@ impl eframe::App for VideoScannerApp {
         let en_ejecucion = self.estado.lock().unwrap().en_ejecucion;
         let subiendo_ftp = self.estado_ftp.lock().unwrap().subiendo;
         let ocupado = en_ejecucion || subiendo_ftp;
+        let resultado_red = self.resultado_red.lock().ok().and_then(|mut r| r.take());
+        if let Some((ruta, existe)) = resultado_red {
+            self.comprobando_red = false;
+            if existe {
+                if !self.carpetas_red.iter().any(|c| c.eq_ignore_ascii_case(&ruta)) {
+                    self.carpetas_red.push(ruta.clone());
+                }
+                self.entrada_carpeta_red.clear();
+                self.mensaje_carpeta_red = format!("A\u{F1}adida: {}", ruta);
+                self.guardar_seleccion_actual();
+                let cfg = ConfiguracionApp::cargar();
+                self.nodos_discos = Self::cargar_discos(cfg.as_ref());
+                let nueva = std::path::PathBuf::from(&ruta);
+                if let Some(n) = self.nodos_discos.iter_mut().find(|n| n.ruta == nueva) {
+                    n.establecer_estado_recursivo(EstadoCheck::Marcado);
+                }
+            } else {
+                self.mensaje_carpeta_red = format!(
+                    "No se puede acceder a {} (comprueba la ruta y los permisos).",
+                    ruta
+                );
+            }
+        }
         crate::scanner::HILOS_ESCANEO.store(self.hilos, std::sync::atomic::Ordering::Relaxed);
 
         if ctx.input(|i| i.viewport().close_requested())
@@ -590,6 +694,13 @@ impl eframe::App for VideoScannerApp {
                         for n in &mut self.nodos_discos {
                             n.establecer_estado_recursivo(EstadoCheck::Desmarcado);
                         }
+                    }
+                    if ui
+                        .button("A\u{F1}adir carpeta de red")
+                        .on_hover_text("A\u{F1}ade una carpeta de red por su ruta (\\\\servidor\\recurso), sin mapearla como unidad")
+                        .clicked()
+                    {
+                        self.mostrar_panel_red = !self.mostrar_panel_red;
                     }
 
                     ui.separator();
@@ -630,6 +741,81 @@ impl eframe::App for VideoScannerApp {
                     }
                 }
             });
+
+            if self.mostrar_panel_red {
+                ui.add_space(6.0);
+                ui.group(|ui| {
+                    ui.label(egui::RichText::new("Carpetas de red").strong());
+                    ui.label(
+                        egui::RichText::new(
+                            "Escribe la ruta completa, por ejemplo \\\\servidor\\recurso o \\\\servidor\\recurso\\Videos. No hace falta mapearla como unidad.",
+                        )
+                        .size(12.0)
+                        .color(egui::Color32::GRAY),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.entrada_carpeta_red)
+                                .hint_text("\\\\servidor\\recurso")
+                                .desired_width(380.0),
+                        );
+                        let puede = !ocupado
+                            && !self.comprobando_red
+                            && !self.entrada_carpeta_red.trim().is_empty();
+                        if ui
+                            .add_enabled(puede, egui::Button::new("A\u{F1}adir"))
+                            .clicked()
+                        {
+                            match normalizar_ruta_red(&self.entrada_carpeta_red) {
+                                Err(e) => self.mensaje_carpeta_red = e,
+                                Ok(ruta) => {
+                                    self.comprobando_red = true;
+                                    self.mensaje_carpeta_red = format!("Comprobando {}...", ruta);
+                                    let resultado = Arc::clone(&self.resultado_red);
+                                    let ctx_hilo = ctx.clone();
+                                    thread::spawn(move || {
+                                        let existe = std::path::Path::new(&ruta).is_dir();
+                                        if let Ok(mut r) = resultado.lock() {
+                                            *r = Some((ruta, existe));
+                                        }
+                                        ctx_hilo.request_repaint();
+                                    });
+                                }
+                            }
+                        }
+                        if self.comprobando_red {
+                            ui.spinner();
+                        }
+                    });
+                    if !self.mensaje_carpeta_red.is_empty() {
+                        ui.label(egui::RichText::new(&self.mensaje_carpeta_red).size(12.0));
+                    }
+
+                    let mut quitar: Option<usize> = None;
+                    for (i, ruta) in self.carpetas_red.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(ruta.as_str());
+                            if ui
+                                .add_enabled(!ocupado, egui::Button::new("Quitar"))
+                                .clicked()
+                            {
+                                quitar = Some(i);
+                            }
+                        });
+                    }
+                    if let Some(i) = quitar {
+                        self.carpetas_red.remove(i);
+                        self.mensaje_carpeta_red = String::new();
+                        self.guardar_seleccion_actual();
+                        let cfg = ConfiguracionApp::cargar();
+                        self.nodos_discos = Self::cargar_discos(cfg.as_ref());
+                    }
+                    ui.add_space(4.0);
+                    if ui.button("Cerrar").clicked() {
+                        self.mostrar_panel_red = false;
+                    }
+                });
+            }
 
             if self.mostrar_panel_ftp {
                 ui.add_space(6.0);

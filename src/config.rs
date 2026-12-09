@@ -36,6 +36,8 @@ pub struct ConfiguracionApp {
     pub ftp_clave: String,
     #[serde(default)]
     pub ftp_carpeta: String,
+    #[serde(default)]
+    pub carpetas_red: Vec<String>,
     #[serde(default = "hilos_defecto")]
     pub hilos: usize,
 }
