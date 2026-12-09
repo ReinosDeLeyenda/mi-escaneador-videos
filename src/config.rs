@@ -36,6 +36,8 @@ pub struct ConfiguracionApp {
     pub ftp_clave: String,
     #[serde(default)]
     pub ftp_carpeta: String,
+    #[serde(default = "hilos_defecto")]
+    pub hilos: usize,
 }
 
 fn valor_true() -> bool {
@@ -154,6 +156,10 @@ fn descifrar_dpapi(guardado: &str) -> Option<String> {
         let _ = LocalFree(salida.pbData as _);
     }
     String::from_utf8(bytes).ok()
+}
+
+fn hilos_defecto() -> usize {
+    4
 }
 
 impl ConfiguracionApp {

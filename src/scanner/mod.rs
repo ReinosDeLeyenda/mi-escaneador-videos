@@ -57,7 +57,26 @@ pub fn es_video_valido(path: &Path) -> bool {
     false
 }
 
+/// Hilos para analizar videos (0 = automatico: todos los nucleos logicos). Lo fija la interfaz.
+pub static HILOS_ESCANEO: AtomicUsize = AtomicUsize::new(4);
+
 pub fn ejecutar_escaneo(
+    objetivos: Vec<ObjetivoEscaneo>,
+    minimo_videos: usize,
+    modo_php: bool,
+    estado: Arc<Mutex<EstadoCompartido>>,
+    ctx: egui::Context,
+) {
+    let hilos = HILOS_ESCANEO.load(Ordering::Relaxed);
+    match rayon::ThreadPoolBuilder::new().num_threads(hilos).build() {
+        Ok(pool) => pool.install(move || {
+            ejecutar_escaneo_interno(objetivos, minimo_videos, modo_php, estado, ctx)
+        }),
+        Err(_) => ejecutar_escaneo_interno(objetivos, minimo_videos, modo_php, estado, ctx),
+    }
+}
+
+fn ejecutar_escaneo_interno(
     objetivos: Vec<ObjetivoEscaneo>,
     minimo_videos: usize,
     modo_php: bool,

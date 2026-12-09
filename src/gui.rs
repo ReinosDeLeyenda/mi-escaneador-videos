@@ -37,6 +37,7 @@ pub struct VideoScannerApp {
     auto_al_iniciar: bool,
     auto_subir: bool,
     ajustes_auto: Arc<Mutex<AjustesAuto>>,
+    hilos: usize,
     ftp_host: String,
     ftp_usuario: String,
     ftp_clave: String,
@@ -180,6 +181,7 @@ impl VideoScannerApp {
             auto_al_iniciar: config_guardada.as_ref().map(|c| c.auto_al_iniciar).unwrap_or(false),
             auto_subir: config_guardada.as_ref().map(|c| c.auto_subir).unwrap_or(false),
             ajustes_auto: Arc::new(Mutex::new(AjustesAuto::default())),
+            hilos: config_guardada.as_ref().map(|c| c.hilos).unwrap_or(4),
             ftp_host,
             ftp_usuario,
             ftp_clave,
@@ -434,6 +436,7 @@ impl VideoScannerApp {
             auto_escaneo: self.auto_escaneo,
             auto_minutos: self.auto_minutos,
             auto_al_iniciar: self.auto_al_iniciar,
+            hilos: self.hilos,
             auto_subir: self.auto_subir,
             ftp_host: self.ftp_host.clone(),
             ftp_usuario: self.ftp_usuario.clone(),
@@ -488,6 +491,7 @@ impl eframe::App for VideoScannerApp {
         let en_ejecucion = self.estado.lock().unwrap().en_ejecucion;
         let subiendo_ftp = self.estado_ftp.lock().unwrap().subiendo;
         let ocupado = en_ejecucion || subiendo_ftp;
+        crate::scanner::HILOS_ESCANEO.store(self.hilos, std::sync::atomic::Ordering::Relaxed);
 
         if ctx.input(|i| i.viewport().close_requested())
             && self.cerrar_a_bandeja
@@ -569,6 +573,38 @@ impl eframe::App for VideoScannerApp {
                         "Al pulsar la X, minimizar a la bandeja en lugar de cerrar",
                     )
                     .on_hover_text("Para cerrar del todo usa Salir en el men\u{FA} del icono de la bandeja");
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new("Rendimiento").strong());
+                    ui.horizontal(|ui| {
+                        ui.label("Hilos de an\u{E1}lisis:");
+                        let nucleos = std::thread::available_parallelism()
+                            .map(|n| n.get())
+                            .unwrap_or(4);
+                        let texto_actual = if self.hilos == 0 {
+                            format!("Auto ({} n\u{FA}cleos)", nucleos)
+                        } else {
+                            self.hilos.to_string()
+                        };
+                        egui::ComboBox::from_id_salt("combo_hilos")
+                            .selected_text(texto_actual)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.hilos,
+                                    0,
+                                    format!("Auto ({} n\u{FA}cleos)", nucleos),
+                                );
+                                for n in [1_usize, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32] {
+                                    ui.selectable_value(&mut self.hilos, n, n.to_string());
+                                }
+                            });
+                    });
+                    ui.label(
+                        egui::RichText::new(
+                            "M\u{E1}s hilos aceleran el an\u{E1}lisis con ffprobe; en discos duros mec\u{E1}nicos demasiados pueden ir m\u{E1}s lento. Se aplica al siguiente escaneo.",
+                        )
+                        .size(12.0)
+                        .color(egui::Color32::GRAY),
+                    );
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new("Escaneo autom\u{E1}tico").strong());
                     ui.checkbox(
