@@ -11,21 +11,6 @@ const CSS: &str = include_str!("styles.css");
 const INDEX_JS: &str = include_str!("index_scripts.js");
 const MAX_BYTES_JS_CHUNK: usize = 800_000;
 
-fn limpiar_catalogos_anteriores() {
-    if let Ok(entradas) = fs::read_dir(DIR_WEB) {
-        for entry in entradas.flatten() {
-            let path = entry.path();
-            if let Some(nombre) = path.file_name().and_then(|n| n.to_str()) {
-                if nombre.starts_with("catalogo_")
-                    && (nombre.ends_with(".js") || nombre.ends_with(".txt"))
-                {
-                    let _ = fs::remove_file(path);
-                }
-            }
-        }
-    }
-}
-
 pub fn generar_indice(
     resumenes: &[ResumenDisco],
     archivo_indice: &str,
@@ -51,7 +36,7 @@ pub fn generar_indice(
     let mut idiomas_globales: BTreeSet<String> = BTreeSet::new();
     let mut scripts_catalogos_html = String::new();
 
-    limpiar_catalogos_anteriores();
+    crate::web::iniciar_registro();
 
     for r in resumenes {
         stats_globales.sumar(&r.stats);
@@ -86,7 +71,7 @@ pub fn generar_indice(
 
             let archivo_txt = format!("catalogo_{}.txt", r.id_disco);
             let json_str = serde_json::to_string(&items_disco).unwrap_or_else(|_| "[]".to_string());
-            fs::write(ruta_web(&archivo_txt), json_str)?;
+            crate::web::escribir_si_cambia(ruta_web(&archivo_txt), json_str)?;
 
             scripts_catalogos_html.push_str(&format!(
                 "<script>window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat(<?php if (file_exists('{}')) {{ readfile('{}'); }} else {{ echo '[]'; }} ?>);</script>\n",
@@ -128,7 +113,7 @@ pub fn generar_indice(
                         "window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat({});",
                         arr_str
                     );
-                    fs::write(ruta_web(&archivo_js), contenido_js)?;
+                    crate::web::escribir_si_cambia(ruta_web(&archivo_js), contenido_js)?;
                     scripts_catalogos_html.push_str(&format!(
                         "<script src=\"{}\"></script>\n",
                         encode_text(&archivo_js)
@@ -155,7 +140,7 @@ pub fn generar_indice(
                     "window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat({});",
                     arr_str
                 );
-                fs::write(ruta_web(&archivo_js), contenido_js)?;
+                crate::web::escribir_si_cambia(ruta_web(&archivo_js), contenido_js)?;
                 scripts_catalogos_html.push_str(&format!(
                     "<script src=\"{}\"></script>\n",
                     encode_text(&archivo_js)
@@ -232,6 +217,7 @@ pub fn generar_indice(
         INDEX_JS
     ));
 
-    fs::write(ruta_web(archivo_indice), html)?;
+    crate::web::limpiar_catalogos_obsoletos();
+    crate::web::escribir_si_cambia(ruta_web(archivo_indice), html)?;
     Ok(())
 }

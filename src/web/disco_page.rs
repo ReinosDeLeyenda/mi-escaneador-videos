@@ -252,20 +252,20 @@ pub fn generar_html_disco(
         }
     }
 
-    let pie_html = if modo_php { fs::write(ruta_web("recursos_disco_js.txt"), JS)?; String::from("</tbody></table>\n<script>\n<?php if (file_exists('recursos_disco_js.txt')) { readfile('recursos_disco_js.txt'); } ?>\n</script>\n</body>\n</html>") } else { format!("</tbody></table><script>{}</script></body></html>", JS) };
+    let pie_html = if modo_php { crate::web::escribir_si_cambia(ruta_web("recursos_disco_js.txt"), JS)?; String::from("</tbody></table>\n<script>\n<?php if (file_exists('recursos_disco_js.txt')) { readfile('recursos_disco_js.txt'); } ?>\n</script>\n</body>\n</html>") } else { format!("</tbody></table><script>{}</script></body></html>", JS) };
 
     if modo_php {
         let archivo_txt = format!("reporte_{}.txt", resumen.id_disco);
-        fs::write(ruta_web(&archivo_txt), &filas_tabla)?;
+        crate::web::escribir_si_cambia(ruta_web(&archivo_txt), &filas_tabla)?;
 
         let php_envoltorio = format!(
             "{}\n<?php if (file_exists('{}')) {{ readfile('{}'); }} ?>\n{}",
             cabecera_html, archivo_txt, archivo_txt, pie_html
         );
-        fs::write(ruta_web(&resumen.archivo_html), php_envoltorio)?;
+        crate::web::escribir_si_cambia(ruta_web(&resumen.archivo_html), php_envoltorio)?;
     } else {
         let html_completo = format!("{}{}{}", cabecera_html, filas_tabla, pie_html);
-        fs::write(ruta_web(&resumen.archivo_html), html_completo)?;
+        crate::web::escribir_si_cambia(ruta_web(&resumen.archivo_html), html_completo)?;
     }
 
     Ok(())
