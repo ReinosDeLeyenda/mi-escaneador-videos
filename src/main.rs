@@ -36,6 +36,7 @@ fn main() -> eframe::Result<()> {
         Box::new(|cc| {
             let mut app = VideoScannerApp::new();
             app.crear_bandeja(&cc.egui_ctx);
+            app.iniciar_auto_escaneo(&cc.egui_ctx);
             Ok(Box::new(app))
         }),
     )

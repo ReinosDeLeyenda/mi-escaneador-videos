@@ -21,6 +21,12 @@ pub struct ConfiguracionApp {
     #[serde(default = "valor_true")]
     pub cerrar_a_bandeja: bool,
     #[serde(default)]
+    pub auto_escaneo: bool,
+    #[serde(default = "minutos_defecto")]
+    pub auto_minutos: u32,
+    #[serde(default)]
+    pub auto_al_iniciar: bool,
+    #[serde(default)]
     pub ftp_host: String,
     #[serde(default)]
     pub ftp_usuario: String,
@@ -32,6 +38,10 @@ pub struct ConfiguracionApp {
 
 fn valor_true() -> bool {
     true
+}
+
+fn minutos_defecto() -> u32 {
+    360
 }
 
 impl ConfiguracionApp {

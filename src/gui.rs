@@ -10,6 +10,16 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use sysinfo::Disks;
 
+#[derive(Default)]
+struct AjustesAuto {
+    activo: bool,
+    minutos: u32,
+    al_iniciar: bool,
+    minimo_videos: usize,
+    modo_php: bool,
+    objetivos: Vec<ObjetivoEscaneo>,
+}
+
 pub struct VideoScannerApp {
     nodos_discos: Vec<NodoDirectorio>,
     minimo_videos: usize,
@@ -17,6 +27,10 @@ pub struct VideoScannerApp {
     mostrar_panel_ftp: bool,
     bandeja: Option<tray_icon::TrayIcon>,
     cerrar_a_bandeja: bool,
+    auto_escaneo: bool,
+    auto_minutos: u32,
+    auto_al_iniciar: bool,
+    ajustes_auto: Arc<Mutex<AjustesAuto>>,
     ftp_host: String,
     ftp_usuario: String,
     ftp_clave: String,
@@ -117,6 +131,14 @@ impl VideoScannerApp {
             mostrar_panel_ftp: false,
             bandeja: None,
             cerrar_a_bandeja,
+            auto_escaneo: config_guardada.as_ref().map(|c| c.auto_escaneo).unwrap_or(false),
+            auto_minutos: config_guardada
+                .as_ref()
+                .map(|c| c.auto_minutos)
+                .filter(|m| *m >= 5)
+                .unwrap_or(360),
+            auto_al_iniciar: config_guardada.as_ref().map(|c| c.auto_al_iniciar).unwrap_or(false),
+            ajustes_auto: Arc::new(Mutex::new(AjustesAuto::default())),
             ftp_host,
             ftp_usuario,
             ftp_clave,
@@ -180,6 +202,96 @@ impl VideoScannerApp {
         });
 
         self.bandeja = Some(bandeja);
+    }
+
+    pub fn iniciar_auto_escaneo(&self, ctx: &egui::Context) {
+        let ajustes = Arc::clone(&self.ajustes_auto);
+        let estado = Arc::clone(&self.estado);
+        let estado_ftp = Arc::clone(&self.estado_ftp);
+        let ctx_hilo = ctx.clone();
+
+        thread::spawn(move || {
+            let mut proximo: Option<std::time::Instant> = None;
+            let mut minutos_previos = 0_u32;
+            let mut primera_vez = true;
+
+            loop {
+                thread::sleep(std::time::Duration::from_secs(15));
+
+                let (activo, minutos, al_iniciar, minimo, modo_php, objetivos) = {
+                    let Ok(aj) = ajustes.lock() else {
+                        continue;
+                    };
+                    (
+                        aj.activo,
+                        aj.minutos,
+                        aj.al_iniciar,
+                        aj.minimo_videos,
+                        aj.modo_php,
+                        aj.objetivos.clone(),
+                    )
+                };
+
+                let ahora = std::time::Instant::now();
+
+                if primera_vez {
+                    primera_vez = false;
+                    if activo && al_iniciar && minutos > 0 {
+                        minutos_previos = minutos;
+                        proximo = Some(ahora);
+                    }
+                }
+
+                if !activo || minutos == 0 {
+                    proximo = None;
+                    continue;
+                }
+
+                let intervalo = std::time::Duration::from_secs(u64::from(minutos) * 60);
+
+                let Some(momento) = proximo.filter(|_| minutos == minutos_previos) else {
+                    minutos_previos = minutos;
+                    proximo = Some(ahora + intervalo);
+                    continue;
+                };
+
+                if ahora < momento {
+                    continue;
+                }
+                if objetivos.is_empty() {
+                    proximo = Some(ahora + intervalo);
+                    continue;
+                }
+                if estado_ftp.lock().map(|s| s.subiendo).unwrap_or(false) {
+                    continue;
+                }
+
+                {
+                    let mut st = estado.lock().unwrap();
+                    if st.en_ejecucion {
+                        continue;
+                    }
+                    st.en_ejecucion = true;
+                    st.progresos = objetivos
+                        .iter()
+                        .map(|o| ProgresoObjetivo {
+                            titulo: o.titulo.clone(),
+                            estado: "En cola (escaneo autom\u{E1}tico)...".to_string(),
+                            actual: 0,
+                            total: 0,
+                            terminado: false,
+                        })
+                        .collect();
+                    st.mensaje_final = None;
+                    st.indice_generado = false;
+                }
+                ctx_hilo.request_repaint();
+
+                ejecutar_escaneo(objetivos, minimo, modo_php, Arc::clone(&estado), ctx_hilo.clone());
+
+                proximo = Some(std::time::Instant::now() + intervalo);
+            }
+        });
     }
 
     fn cargar_discos(config: Option<&ConfiguracionApp>) -> Vec<NodoDirectorio> {
@@ -276,6 +388,9 @@ impl VideoScannerApp {
             discos_peliculas,
             modo_hosting_php: self.modo_php,
             cerrar_a_bandeja: self.cerrar_a_bandeja,
+            auto_escaneo: self.auto_escaneo,
+            auto_minutos: self.auto_minutos,
+            auto_al_iniciar: self.auto_al_iniciar,
             ftp_host: self.ftp_host.clone(),
             ftp_usuario: self.ftp_usuario.clone(),
             ftp_clave: self.ftp_clave.clone(),
@@ -410,6 +525,21 @@ impl eframe::App for VideoScannerApp {
                         "Al pulsar la X, minimizar a la bandeja en lugar de cerrar",
                     )
                     .on_hover_text("Para cerrar del todo usa Salir en el men\u{FA} del icono de la bandeja");
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new("Escaneo autom\u{E1}tico").strong());
+                    ui.checkbox(
+                        &mut self.auto_escaneo,
+                        "Buscar v\u{ED}deos nuevos autom\u{E1}ticamente (tambi\u{E9}n con la app en la bandeja)",
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label("Cada:");
+                        ui.add(
+                            egui::DragValue::new(&mut self.auto_minutos)
+                                .range(5..=10080)
+                                .suffix(" min"),
+                        );
+                        ui.checkbox(&mut self.auto_al_iniciar, "Tambi\u{E9}n al abrir la app");
+                    });
 
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new("Subida al servidor").strong());
@@ -492,6 +622,14 @@ impl eframe::App for VideoScannerApp {
 
             ui.add_space(10.0);
             let seleccionados = self.obtener_objetivos_seleccionados();
+            if let Ok(mut aj) = self.ajustes_auto.lock() {
+                aj.activo = self.auto_escaneo;
+                aj.minutos = self.auto_minutos;
+                aj.al_iniciar = self.auto_al_iniciar;
+                aj.minimo_videos = self.minimo_videos;
+                aj.modo_php = self.modo_php;
+                aj.objetivos = seleccionados.clone();
+            }
 
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!ocupado && !seleccionados.is_empty(), |ui| {
