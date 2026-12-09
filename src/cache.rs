@@ -25,6 +25,8 @@ pub struct EntradaCache {
 #[derive(Serialize, Deserialize, Default)]
 pub struct CacheVideos {
     pub entradas: HashMap<String, EntradaCache>,
+    #[serde(default)]
+    pub extras: HashMap<String, ExtrasCache>,
 }
 
 impl CacheVideos {
@@ -65,4 +67,14 @@ pub const VERSION_CACHE: u8 = 2;
 /// Atmos o DTS:X: se vuelven a analizar una vez. Las de solo Mono/Stereo no cambian.
 pub fn requiere_reanalisis(e: &EntradaCache) -> bool {
     e.version < VERSION_CACHE && (e.canales.contains("5.1") || e.canales.contains("Otros"))
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct ExtrasCache {
+    pub tamano_bytes: u64,
+    pub modificado_seg: u64,
+    #[serde(default)]
+    pub codec: String,
+    #[serde(default)]
+    pub subs_internos: bool,
 }

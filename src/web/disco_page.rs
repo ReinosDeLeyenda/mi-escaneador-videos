@@ -128,11 +128,13 @@ pub fn generar_html_disco(
                 let cal = etiqueta_calidad(v.ancho, v.alto);
 
                 filas_tabla.push_str(&format!(
-                    "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\" data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span> <small style=\"color:#64748b;\">({})</small></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\" data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\" data-codec=\"{}\" data-subs=\"{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span> <small style=\"color:#64748b;\">({})</small></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
                     idx_grupo,
                     encode_text(cal),
                     encode_text(&v.audios),
                     encode_text(&v.canales),
+                    encode_text(&v.codec),
+                    encode_text(&v.subtitulos),
                     encode_text(&v.nombre),
                     badge_nuevo,
                     encode_text(&v.extension.to_uppercase()),
@@ -188,6 +190,20 @@ pub fn generar_html_disco(
                 } else {
                     canales_set.into_iter().collect::<Vec<_>>().join(" / ")
                 };
+                let mut codecs_set: BTreeSet<String> = BTreeSet::new();
+                let mut subs_set: BTreeSet<String> = BTreeSet::new();
+                for ep in episodios {
+                    if !ep.codec.is_empty() {
+                        codecs_set.insert(ep.codec.clone());
+                    }
+                    for s in ep.subtitulos.split(" / ") {
+                        if !s.is_empty() {
+                            subs_set.insert(s.to_string());
+                        }
+                    }
+                }
+                let codecs_texto = codecs_set.into_iter().collect::<Vec<_>>().join(" / ");
+                let subs_texto = subs_set.into_iter().collect::<Vec<_>>().join(" / ");
                 let badge_nuevo = if tiene_nuevos {
                     "<span class=\"badge-nuevo\">NUEVOS</span>"
                 } else {
@@ -197,11 +213,13 @@ pub fn generar_html_disco(
                 let unidad_item = if resumen.es_peliculas { "pelis" } else { "eps." };
 
                 filas_tabla.push_str(&format!(
-                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} {}</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span> <small style=\"color:#64748b;\">({})</small></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
+                    "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\" data-codec=\"{}\" data-subs=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} {}</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span> <small style=\"color:#64748b;\">({})</small></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
                     id_det,
                     encode_text(&calidades_texto),
                     encode_text(&audios_texto),
                     encode_text(&canales_texto),
+                    encode_text(&codecs_texto),
+                    encode_text(&subs_texto),
                     id_det,
                     id_det,
                     encode_text(nombre_serie),
@@ -231,10 +249,12 @@ pub fn generar_html_disco(
                     };
                     let ep_cal = etiqueta_calidad(ep.ancho, ep.alto);
                     filas_tabla.push_str(&format!(
-                        "<tr data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\"><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{} <small style=\"color:#64748b;\">({})</small></td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
+                        "<tr data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\" data-codec=\"{}\" data-subs=\"{}\"><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{} <small style=\"color:#64748b;\">({})</small></td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
                         encode_text(ep_cal),
                         encode_text(&ep.audios),
                         encode_text(&ep.canales),
+                        encode_text(&ep.codec),
+                        encode_text(&ep.subtitulos),
                         encode_text(&ep.nombre),
                         ep_nuevo,
                         encode_text(&ep.extension.to_uppercase()),

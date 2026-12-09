@@ -48,6 +48,19 @@ pub fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
                 _ => {}
             }
         }
+
+        if !v.codec.is_empty() && v.codec != "Desconocido" {
+            *stats.codecs.entry(v.codec.clone()).or_insert(0) += 1;
+        }
+        for s in v.subtitulos.split(" / ") {
+            match s.trim() {
+                "No" => stats.subs_no += 1,
+                "Integrados" => stats.subs_integrados += 1,
+                "Separados" => stats.subs_separados += 1,
+                "Quemados" => stats.subs_quemados += 1,
+                _ => {}
+            }
+        }
     }
     stats
 }
@@ -73,6 +86,8 @@ pub fn construir_items_busqueda(
                     ),
                     audios: v.audios.clone(),
                     canales: v.canales.clone(),
+                    codec: v.codec.clone(),
+                    subtitulos: v.subtitulos.clone(),
                     tamano: formatear_tamano(v.tamano_mb),
                     ruta: v.ruta.clone(),
                     episodios: Vec::new(),
@@ -88,6 +103,8 @@ pub fn construir_items_busqueda(
                 let mut auds = BTreeSet::new();
                 let mut chs = BTreeSet::new();
                 let mut mb_tot = 0.0;
+                let mut codecs_s: BTreeSet<String> = BTreeSet::new();
+                let mut subs_s: BTreeSet<String> = BTreeSet::new();
                 let mut eps_busqueda = Vec::with_capacity(episodios.len());
 
                 for ep in &episodios {
@@ -107,6 +124,14 @@ pub fn construir_items_busqueda(
                         }
                     }
                     mb_tot += ep.tamano_mb;
+                    if !ep.codec.is_empty() {
+                        codecs_s.insert(ep.codec.clone());
+                    }
+                    for s in ep.subtitulos.split(" / ") {
+                        if !s.is_empty() {
+                            subs_s.insert(s.to_string());
+                        }
+                    }
 
                     eps_busqueda.push(ItemBuscadorGlobal {
                         titulo: ep.nombre.clone(),
@@ -115,6 +140,8 @@ pub fn construir_items_busqueda(
                         calidad: ep_cal,
                         audios: ep.audios.clone(),
                         canales: ep.canales.clone(),
+                        codec: ep.codec.clone(),
+                        subtitulos: ep.subtitulos.clone(),
                         tamano: formatear_tamano(ep.tamano_mb),
                         ruta: ep.ruta.clone(),
                         episodios: Vec::new(),
@@ -134,6 +161,8 @@ pub fn construir_items_busqueda(
                     formato: fmts.into_iter().collect::<Vec<_>>().join(" / "),
                     calidad: cals.into_iter().collect::<Vec<_>>().join(" / "),
                     audios: auds.into_iter().collect::<Vec<_>>().join(" / "),
+                    codec: codecs_s.into_iter().collect::<Vec<_>>().join(" / "),
+                    subtitulos: subs_s.into_iter().collect::<Vec<_>>().join(" / "),
                     canales: canales_str,
                     tamano: formatear_tamano(mb_tot),
                     ruta: ruta_carpeta,

@@ -63,6 +63,8 @@ pub fn generar_indice(
                     "calidad": item.calidad,
                     "audios": item.audios,
                     "canales": item.canales,
+                    "codec": item.codec,
+                    "subtitulos": item.subtitulos,
                     "tamano": item.tamano,
                     "ruta": item.ruta,
                     "episodios": item.episodios
@@ -97,6 +99,8 @@ pub fn generar_indice(
                     "calidad": item.calidad,
                     "audios": item.audios,
                     "canales": item.canales,
+                    "codec": item.codec,
+                    "subtitulos": item.subtitulos,
                     "tamano": item.tamano,
                     "ruta": item.ruta,
                     "episodios": item.episodios

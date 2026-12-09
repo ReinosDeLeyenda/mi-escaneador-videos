@@ -1,4 +1,4 @@
-﻿function toggleSerie(id) {
+function toggleSerie(id) {
     const filaDet = document.getElementById("det_" + id);
     const btn = document.getElementById("btn_" + id);
     if (!filaDet || !btn) return;
@@ -362,9 +362,37 @@ limpiarFiltrosDisco = function () {
     limpiarConAnioPrev();
 };
 
-// === FILTRO RAPIDO (indice precalculado + una sola pasada + debounce) ===
+// === FILTRO RAPIDO v2 (indice precalculado + una sola pasada + debounce; canales, codec y subtitulos) ===
 let _idxFiltro = null;
 let _tFiltro = null;
+let _principalesOtros = { canales: [], codec: [] };
+
+function _lista(v) {
+    return (v || "").toLowerCase().split(" / ").map(s => s.trim()).filter(s => s !== "");
+}
+
+function _vsel(id) {
+    const el = document.getElementById(id);
+    return el ? el.value.toLowerCase() : "";
+}
+
+function _okLista(arr, q, principales) {
+    if (q === "") return true;
+    if (q === "__otros__") return arr.some(t => t !== "-" && !principales.includes(t));
+    return arr.includes(q);
+}
+
+function _preparar(el) {
+    return {
+        el: el,
+        texto: el.textContent.toLowerCase(),
+        cal: (el.getAttribute("data-calidad") || "").toLowerCase(),
+        aud: _lista(el.getAttribute("data-audio")),
+        can: _lista(el.getAttribute("data-canales")),
+        cod: _lista(el.getAttribute("data-codec")),
+        sub: _lista(el.getAttribute("data-subs"))
+    };
+}
 
 function construirIndiceFiltro() {
     const filas = [];
@@ -372,30 +400,16 @@ function construirIndiceFiltro() {
         const grupo = fila.getAttribute("data-grupo");
         const det = document.getElementById("det_" + grupo);
         const c = fila.children;
-        const eps = [];
+        const f = _preparar(fila);
+        f.det = det;
+        f.btn = det ? document.getElementById("btn_" + grupo) : null;
+        f.fmt = c[1].textContent.toLowerCase();
+        f.textoAnio = c[0].textContent + " " + c[5].textContent;
+        f.eps = [];
         if (det) {
-            det.querySelectorAll("tbody > tr").forEach(sf => {
-                eps.push({
-                    el: sf,
-                    texto: sf.textContent.toLowerCase(),
-                    cal: (sf.getAttribute("data-calidad") || "").toLowerCase(),
-                    aud: (sf.getAttribute("data-audio") || "").toLowerCase().split(" / ").map(s => s.trim()),
-                    can: (sf.getAttribute("data-canales") || "").toLowerCase().split(" / ").map(s => s.trim())
-                });
-            });
+            det.querySelectorAll("tbody > tr").forEach(sf => f.eps.push(_preparar(sf)));
         }
-        filas.push({
-            el: fila,
-            det: det,
-            btn: det ? document.getElementById("btn_" + grupo) : null,
-            texto: fila.textContent.toLowerCase(),
-            cal: (fila.getAttribute("data-calidad") || "").toLowerCase(),
-            aud: (fila.getAttribute("data-audio") || "").toLowerCase().split(" / ").map(s => s.trim()),
-            can: (fila.getAttribute("data-canales") || "").toLowerCase().split(" / ").map(s => s.trim()),
-            fmt: c[1].textContent.toLowerCase(),
-            textoAnio: c[0].textContent + " " + c[5].textContent,
-            eps: eps
-        });
+        filas.push(f);
     });
     return filas;
 }
@@ -408,21 +422,27 @@ function filtrarRapido() {
     if (!_idxFiltro) _idxFiltro = construirIndiceFiltro();
 
     const qTexto = document.getElementById("buscador").value.trim().toLowerCase();
-    const qCal = document.getElementById("filtroCalidad").value.toLowerCase();
-    const qAud = document.getElementById("filtroAudio").value.toLowerCase();
-    const selCh = document.getElementById("filtroCanales");
-    const qCh = selCh ? selCh.value.toLowerCase() : "";
+    const qCal = _vsel("filtroCalidad");
+    const qAud = _vsel("filtroAudio");
+    const qCh = _vsel("filtroCanales");
+    const qCod = _vsel("filtroCodec");
+    const qSub = _vsel("filtroSubs");
     const selAnio = document.getElementById("filtroAnio");
     const qAnio = selAnio ? selAnio.value : "";
     const hayFiltroActivo = qTexto.length > 0 || qCal !== "" || qAud !== "";
+    const prCan = _principalesOtros.canales;
+    const prCod = _principalesOtros.codec;
 
-    const cumple = (texto, cal, aud) =>
-        (qTexto === "" || texto.includes(qTexto)) &&
-        (qCal === "" || cal.includes(qCal)) &&
-        (qAud === "" || aud.includes(qAud));
+    const cumple = (o) =>
+        (qTexto === "" || o.texto.includes(qTexto)) &&
+        (qCal === "" || o.cal.includes(qCal)) &&
+        (qAud === "" || o.aud.includes(qAud)) &&
+        _okLista(o.can, qCh, prCan) &&
+        _okLista(o.cod, qCod, prCod) &&
+        _okLista(o.sub, qSub, []);
 
     for (const f of _idxFiltro) {
-        const coincidePrincipal = cumple(f.texto, f.cal, f.aud);
+        const coincidePrincipal = cumple(f);
         let mostrar;
 
         if (f.det) {
@@ -436,8 +456,7 @@ function filtrarRapido() {
             let algunEp = false;
             for (let i = 0; i < f.eps.length; i++) {
                 const e = f.eps[i];
-                let ok = cumple(e.texto, e.cal, e.aud);
-                if (ok && qCh !== "" && !e.can.includes(qCh)) ok = false;
+                let ok = cumple(e);
                 if (ok && anioEp && !anioEp[i]) ok = false;
                 setDisp(e.el, ok ? "" : "none");
                 if (ok) algunEp = true;
@@ -445,7 +464,6 @@ function filtrarRapido() {
             mostrar = algunEp;
         } else {
             mostrar = coincidePrincipal;
-            if (mostrar && qCh !== "" && !f.can.includes(qCh)) mostrar = false;
             if (mostrar && qAnio && !cumpleRangoAnio(f.textoAnio, qAnio)) mostrar = false;
         }
 
@@ -475,10 +493,8 @@ function filtrarDebounce() {
     _tFiltro = setTimeout(filtrarRapido, 180);
 }
 
-// Sustituye toda la cadena de filtrar() anterior
 filtrar = filtrarRapido;
 
-// El cuadro de texto pasa de onkeyup directo a debounce
 (function () {
     const inp = document.getElementById("buscador");
     if (inp) {
@@ -486,3 +502,113 @@ filtrar = filtrarRapido;
         inp.addEventListener("input", filtrarDebounce);
     }
 })();
+
+function principalesDeQuesito(tipo) {
+    return Array.from(document.querySelectorAll('.grafico-card[data-tipo="' + tipo + '"] .leyenda-item span:nth-child(2)'))
+        .map(el => el.textContent.trim().toLowerCase())
+        .filter(t => t !== "" && t !== "otros");
+}
+
+function asegurarOpcionOtros(sel) {
+    if (!Array.from(sel.options).some(o => o.value === "__otros__")) {
+        const op = document.createElement("option");
+        op.value = "__otros__";
+        op.textContent = "Otros (agrupado)";
+        sel.appendChild(op);
+    }
+}
+
+function activarQuesitoLista(tipo, selId, valor) {
+    const sel = document.getElementById(selId);
+    if (!sel) return;
+    if (valor === "Otros") {
+        _principalesOtros[tipo] = principalesDeQuesito(tipo);
+        asegurarOpcionOtros(sel);
+        sel.value = (sel.value === "__otros__") ? "" : "__otros__";
+    } else {
+        sel.value = (sel.value === valor) ? "" : valor;
+    }
+}
+
+// Desplegables nuevos: codec y subtitulos
+(function () {
+    const barra = document.querySelector(".barra-filtros");
+    if (!barra) return;
+    const refLimpiar = barra.querySelector('button[onclick="limpiarFiltrosDisco()"]');
+
+    const crearSelect = function (id, opciones) {
+        const sel = document.createElement("select");
+        sel.id = id;
+        sel.className = "select-filtro";
+        for (const o of opciones) {
+            const op = document.createElement("option");
+            op.value = o[0];
+            op.textContent = o[1];
+            sel.appendChild(op);
+        }
+        sel.addEventListener("change", function () { filtrar(); });
+        barra.insertBefore(sel, refLimpiar);
+    };
+
+    const codecs = new Map();
+    document.querySelectorAll("#tabla tr[data-codec]").forEach(function (tr) {
+        (tr.getAttribute("data-codec") || "").split(" / ").forEach(function (x) {
+            const t = x.trim();
+            if (t && t !== "-") codecs.set(t.toLowerCase(), t);
+        });
+    });
+    const opcCodec = [["", "\uD83C\uDF9E Todos los c\u00F3decs"]];
+    Array.from(codecs.values()).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (c) { opcCodec.push([c, c]); });
+    crearSelect("filtroCodec", opcCodec);
+    crearSelect("filtroSubs", [
+        ["", "\uD83D\uDCAC Todos los subt\u00EDtulos"],
+        ["Integrados", "Integrados"],
+        ["Separados", "Separados"],
+        ["Quemados", "Quemados"],
+        ["No", "Sin subt\u00EDtulos"]
+    ]);
+})();
+
+limpiarFiltrosDisco = function () {
+    filtroFormatoQuesito = "";
+    ["buscador", "filtroCalidad", "filtroAudio", "filtroCanales", "filtroAnio", "filtroCodec", "filtroSubs"].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+    });
+    filtrar();
+};
+
+filtrarDesdeQuesito = function (tipo, valor) {
+    const alternar = function (id, v) {
+        const el = document.getElementById(id);
+        if (el) el.value = (el.value === v) ? "" : v;
+    };
+
+    if (tipo === "calidad") {
+        alternar("filtroCalidad", valor);
+    } else if (tipo === "idioma") {
+        const selAud = document.getElementById("filtroAudio");
+        if (selAud) {
+            if (valor === "Otros") {
+                const top = principalesDeQuesito("idioma");
+                const resto = Array.from(selAud.options).map(o => o.value).filter(v => v && !top.includes(v.toLowerCase()));
+                selAud.value = resto.length > 0 ? resto[0] : "";
+            } else {
+                alternar("filtroAudio", valor);
+            }
+        }
+    } else if (tipo === "formato") {
+        const valLower = valor.toLowerCase();
+        filtroFormatoQuesito = (filtroFormatoQuesito === valLower) ? "" : valLower;
+    } else if (tipo === "canales") {
+        activarQuesitoLista("canales", "filtroCanales", valor);
+    } else if (tipo === "codec") {
+        activarQuesitoLista("codec", "filtroCodec", valor);
+    } else if (tipo === "subtitulos") {
+        alternar("filtroSubs", valor);
+    }
+
+    filtrar();
+    const barra = document.querySelector(".barra-filtros");
+    if (barra) barra.scrollIntoView({ behavior: "smooth", block: "nearest" });
+};

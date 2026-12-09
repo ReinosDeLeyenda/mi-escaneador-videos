@@ -1,4 +1,5 @@
 pub mod probe;
+pub mod extras;
 pub mod stats;
 
 use crate::cache::{CacheVideos, EntradaCache};
@@ -90,6 +91,8 @@ pub fn ejecutar_escaneo(
         ctx.request_repaint();
 
         let mut rutas_videos: Vec<PathBuf> = Vec::new();
+        let mut subs_por_dir: std::collections::HashMap<PathBuf, Vec<String>> =
+            std::collections::HashMap::new();
         let walker = WalkDir::new(&obj.ruta)
             .follow_links(false)
             .into_iter()
@@ -97,6 +100,10 @@ pub fn ejecutar_escaneo(
 
         for entry in walker.filter_map(|e| e.ok()) {
             let path = entry.path();
+            if extras::es_subtitulo(path) && entry.file_type().is_file() {
+                extras::registrar_subtitulo(&mut subs_por_dir, path);
+                continue;
+            }
             if path.is_file() && es_video_valido(path) {
                 rutas_videos.push(path.to_path_buf());
                 if rutas_videos.len() % 50 == 0 {
@@ -131,7 +138,7 @@ pub fn ejecutar_escaneo(
         let contador = AtomicUsize::new(0);
         let desde_cache = AtomicUsize::new(0);
         let nuevas_entradas: Mutex<Vec<(String, EntradaCache)>> = Mutex::new(Vec::new());
-        let videos_encontrados: Vec<VideoInfo> = rutas_videos
+        let mut videos_encontrados: Vec<VideoInfo> = rutas_videos
             .par_iter()
             .map(|path| {
                 let nombre = path
@@ -275,6 +282,8 @@ pub fn ejecutar_escaneo(
                     audios,
                     canales,
                     es_nuevo,
+                    codec: String::new(),
+                    subtitulos: String::new(),
                 }
             })
             .collect();
@@ -285,6 +294,18 @@ pub fn ejecutar_escaneo(
             for (k, v) in lista_nuevos {
                 cache.entradas.insert(k, v);
             }
+        }
+
+        if extras::completar_extras(
+            &mut videos_encontrados,
+            &mut cache,
+            &subs_por_dir,
+            &estado,
+            idx,
+            &ctx,
+        ) {
+            hubo_nuevos_en_cache = true;
+            cache.guardar();
         }
 
         let num_cacheados = desde_cache.load(Ordering::Relaxed);

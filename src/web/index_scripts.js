@@ -324,10 +324,21 @@ limpiarFiltrosGlobal = function () {
     limpiarAnioPrevGlobal();
 };
 
-// === BUSCADOR GLOBAL RAPIDO (filtros previos: disco y formato) ===
+// === BUSCADOR GLOBAL RAPIDO v2 (filtros previos: disco, formato, codec y subtitulos) ===
 const LIMITE_FILAS_GLOBAL = 250;
 let _idxGlobal = null;
 let _tGlobal = null;
+let _principalesOtros = { canales: [], codec: [] };
+
+function _lista(v) {
+    return (v || "").toLowerCase().split(" / ").map(s => s.trim()).filter(s => s !== "");
+}
+
+function _okLista(arr, q, principales) {
+    if (q === "") return true;
+    if (q === "__otros__") return arr.some(t => t !== "-" && !principales.includes(t));
+    return arr.includes(q);
+}
 
 function _valGlobal(id) {
     const el = document.getElementById(id);
@@ -338,8 +349,10 @@ function _prepararGlobal(o, disco) {
     return {
         t: ((o.titulo || "") + " " + (disco || "") + " " + (o.formato || "") + " " + (o.ruta || "")).toLowerCase(),
         cal: (o.calidad || "").toLowerCase(),
-        aud: " / " + (o.audios || "").toLowerCase() + " / ",
-        can: " / " + (o.canales || "").toLowerCase() + " / ",
+        aud: _lista(o.audios),
+        can: _lista(o.canales),
+        cod: _lista(o.codec),
+        sub: _lista(o.subtitulos),
         fmt: (o.formato || "").toLowerCase(),
         anioTxt: (o.titulo || "") + " " + (o.ruta || "")
     };
@@ -367,8 +380,10 @@ function construirIndiceGlobal() {
 function _cumpleGlobal(o, q) {
     if (q.texto !== "" && !o.t.includes(q.texto)) return false;
     if (q.cal !== "" && !o.cal.includes(q.cal)) return false;
-    if (q.aud !== "" && !o.aud.includes(" / " + q.aud + " / ")) return false;
-    if (q.can !== "" && !o.can.includes(" / " + q.can + " / ")) return false;
+    if (q.aud !== "" && !o.aud.includes(q.aud)) return false;
+    if (!_okLista(o.can, q.can, _principalesOtros.canales)) return false;
+    if (!_okLista(o.cod, q.cod, _principalesOtros.codec)) return false;
+    if (!_okLista(o.sub, q.sub, [])) return false;
     if (q.fmt !== "") {
         const esOtros = !(o.fmt.includes("mkv") || o.fmt.includes("mp4") || o.fmt.includes("avi"));
         if (q.fmt === "otros" ? !esOtros : !o.fmt.includes(q.fmt)) return false;
@@ -386,11 +401,13 @@ function buscarGlobalRapido() {
         cal: _valGlobal("filtroGlobalCalidad").trim().toLowerCase(),
         aud: _valGlobal("filtroGlobalAudio").trim().toLowerCase(),
         can: _valGlobal("filtroGlobalCanales").trim().toLowerCase(),
+        cod: _valGlobal("filtroGlobalCodec").trim().toLowerCase(),
+        sub: _valGlobal("filtroGlobalSubs").trim().toLowerCase(),
         anio: _valGlobal("filtroGlobalAnio"),
         fmt: _valGlobal("filtroGlobalFormato").trim().toLowerCase()
     };
     const qDisco = _valGlobal("filtroGlobalDisco");
-    const hayAtributo = q.cal !== "" || q.aud !== "" || q.can !== "" || q.anio !== "" || q.fmt !== "";
+    const hayAtributo = q.cal !== "" || q.aud !== "" || q.can !== "" || q.cod !== "" || q.sub !== "" || q.anio !== "" || q.fmt !== "";
 
     const cont = document.getElementById("contenedorResultados");
     const cuerpo = document.getElementById("cuerpoResultados");
@@ -476,7 +493,34 @@ function buscarGlobalRapido() {
     cuerpo.innerHTML = filas.join("");
 }
 
-// Desplegables nuevos (disco y formato), creados al cargar la pagina
+function principalesDeQuesito(tipo) {
+    return Array.from(document.querySelectorAll('.grafico-card[data-tipo="' + tipo + '"] .leyenda-item span:nth-child(2)'))
+        .map(el => el.textContent.trim().toLowerCase())
+        .filter(t => t !== "" && t !== "otros");
+}
+
+function asegurarOpcionOtros(sel) {
+    if (!Array.from(sel.options).some(o => o.value === "__otros__")) {
+        const op = document.createElement("option");
+        op.value = "__otros__";
+        op.textContent = "Otros (agrupado)";
+        sel.appendChild(op);
+    }
+}
+
+function activarQuesitoLista(tipo, selId, valor) {
+    const sel = document.getElementById(selId);
+    if (!sel) return;
+    if (valor === "Otros") {
+        _principalesOtros[tipo] = principalesDeQuesito(tipo);
+        asegurarOpcionOtros(sel);
+        sel.value = (sel.value === "__otros__") ? "" : "__otros__";
+    } else {
+        sel.value = (sel.value === valor) ? "" : valor;
+    }
+}
+
+// Desplegables nuevos: disco, formato, codec y subtitulos
 (function () {
     const barra = document.querySelector(".buscador-global-box .barra-filtros");
     if (!barra) return;
@@ -497,9 +541,15 @@ function buscarGlobalRapido() {
     };
 
     const discos = new Map();
+    const codecs = new Map();
     for (const it of (window.CATALOGO_GLOBAL || [])) {
         if (it.disco && !discos.has(it.disco)) discos.set(it.disco, !!it.conectado);
+        (it.codec || "").split(" / ").forEach(function (x) {
+            const t = x.trim();
+            if (t && t !== "-") codecs.set(t.toLowerCase(), t);
+        });
     }
+
     const opcDiscos = [["", "\uD83D\uDCBD Todos los discos"]];
     Array.from(discos.keys()).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (d) {
         opcDiscos.push([d, d + (discos.get(d) ? "" : " (Off)")]);
@@ -509,37 +559,64 @@ function buscarGlobalRapido() {
         ["", "\uD83D\uDCFC Todos los formatos"],
         ["mkv", "MKV"], ["mp4", "MP4"], ["avi", "AVI"], ["otros", "Otros (OGM...)"]
     ]);
+
+    const opcCodec = [["", "\uD83C\uDF9E Todos los c\u00F3decs"]];
+    Array.from(codecs.values()).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (c) { opcCodec.push([c, c]); });
+    crearSelect("filtroGlobalCodec", opcCodec);
+    crearSelect("filtroGlobalSubs", [
+        ["", "\uD83D\uDCAC Todos los subt\u00EDtulos"],
+        ["Integrados", "Integrados"],
+        ["Separados", "Separados"],
+        ["Quemados", "Quemados"],
+        ["No", "Sin subt\u00EDtulos"]
+    ]);
 })();
 
-// Sustituye toda la cadena de buscarGlobal() anterior
 buscarGlobal = buscarGlobalRapido;
 
 limpiarFiltrosGlobal = function () {
     ["buscadorGlobal", "filtroGlobalCalidad", "filtroGlobalAudio", "filtroGlobalCanales",
-     "filtroGlobalAnio", "filtroGlobalDisco", "filtroGlobalFormato"].forEach(function (id) {
+     "filtroGlobalAnio", "filtroGlobalDisco", "filtroGlobalFormato", "filtroGlobalCodec", "filtroGlobalSubs"].forEach(function (id) {
         const el = document.getElementById(id);
         if (el) el.value = "";
     });
     buscarGlobal();
 };
 
-const _quesitoPrevFmt = filtrarDesdeQuesito;
 filtrarDesdeQuesito = function (tipo, valor) {
-    if (tipo === "formato") {
-        const sel = document.getElementById("filtroGlobalFormato");
-        if (sel) {
-            const v = valor.toLowerCase();
-            sel.value = (sel.value === v) ? "" : v;
-            buscarGlobal();
-            const box = document.querySelector(".buscador-global-box");
-            if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-            return;
+    const alternar = function (id, v) {
+        const el = document.getElementById(id);
+        if (el) el.value = (el.value === v) ? "" : v;
+    };
+
+    if (tipo === "calidad") {
+        alternar("filtroGlobalCalidad", valor);
+    } else if (tipo === "idioma") {
+        const selAud = document.getElementById("filtroGlobalAudio");
+        if (selAud) {
+            if (valor === "Otros") {
+                const top = principalesDeQuesito("idioma");
+                const resto = Array.from(selAud.options).map(o => o.value).filter(v => v && !top.includes(v.toLowerCase()));
+                selAud.value = resto.length > 0 ? resto[0] : "";
+            } else {
+                alternar("filtroGlobalAudio", valor);
+            }
         }
+    } else if (tipo === "formato") {
+        alternar("filtroGlobalFormato", valor.toLowerCase());
+    } else if (tipo === "canales") {
+        activarQuesitoLista("canales", "filtroGlobalCanales", valor);
+    } else if (tipo === "codec") {
+        activarQuesitoLista("codec", "filtroGlobalCodec", valor);
+    } else if (tipo === "subtitulos") {
+        alternar("filtroGlobalSubs", valor);
     }
-    _quesitoPrevFmt(tipo, valor);
+
+    buscarGlobal();
+    const box = document.querySelector(".buscador-global-box");
+    if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 };
 
-// El cuadro de texto pasa de onkeyup directo a debounce
 (function () {
     const inp = document.getElementById("buscadorGlobal");
     if (inp) {

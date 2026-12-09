@@ -32,6 +32,16 @@ pub struct EstadisticasGraficos {
     pub dtsx: usize,
     #[serde(default)]
     pub inmersivo: usize,
+    #[serde(default)]
+    pub codecs: BTreeMap<String, usize>,
+    #[serde(default)]
+    pub subs_no: usize,
+    #[serde(default)]
+    pub subs_integrados: usize,
+    #[serde(default)]
+    pub subs_separados: usize,
+    #[serde(default)]
+    pub subs_quemados: usize,
 }
 
 impl EstadisticasGraficos {
@@ -53,6 +63,13 @@ impl EstadisticasGraficos {
         self.atmos += otra.atmos;
         self.dtsx += otra.dtsx;
         self.inmersivo += otra.inmersivo;
+        self.subs_no += otra.subs_no;
+        self.subs_integrados += otra.subs_integrados;
+        self.subs_separados += otra.subs_separados;
+        self.subs_quemados += otra.subs_quemados;
+        for (codec, n) in &otra.codecs {
+            *self.codecs.entry(codec.clone()).or_insert(0) += n;
+        }
         for (lang, count) in &otra.idiomas {
             *self.idiomas.entry(lang.clone()).or_insert(0) += count;
         }
@@ -72,6 +89,8 @@ pub struct VideoInfo {
     pub audios: String,
     pub canales: String,
     pub es_nuevo: bool,
+    pub codec: String,
+    pub subtitulos: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -84,6 +103,10 @@ pub struct ItemBuscadorGlobal {
     pub audios: String,
     #[serde(default)]
     pub canales: String,
+    #[serde(default)]
+    pub codec: String,
+    #[serde(default)]
+    pub subtitulos: String,
     pub tamano: String,
     pub ruta: String,
     #[serde(default)]
