@@ -130,6 +130,51 @@ fn cerrar_ventana() {
     });
 }
 
+/// Unidades de red mapeadas (Z:, Y:...). sysinfo en Windows solo lista discos fijos y extraibles.
+fn unidades_de_red() -> Vec<(std::path::PathBuf, String)> {
+    use windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW;
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+
+    const DRIVE_REMOTE: u32 = 4;
+    let mut lista = Vec::new();
+    let mascara = unsafe { GetLogicalDrives() };
+
+    for i in 0..26_u32 {
+        if mascara & (1 << i) == 0 {
+            continue;
+        }
+        let letra = u16::from(b'A') + i as u16;
+        let raiz: [u16; 4] = [letra, u16::from(b':'), u16::from(b'\\'), 0];
+        if unsafe { GetDriveTypeW(raiz.as_ptr()) } != DRIVE_REMOTE {
+            continue;
+        }
+
+        let local: [u16; 3] = [letra, u16::from(b':'), 0];
+        let mut buffer = [0_u16; 1024];
+        let mut largo = buffer.len() as u32;
+        let resultado =
+            unsafe { WNetGetConnectionW(local.as_ptr(), buffer.as_mut_ptr(), &mut largo) };
+        let remoto = if resultado == 0 {
+            let fin = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+            String::from_utf16_lossy(&buffer[..fin])
+        } else {
+            String::new()
+        };
+        let nombre = remoto
+            .trim_end_matches('\\')
+            .rsplit('\\')
+            .next()
+            .unwrap_or("")
+            .to_string();
+
+        lista.push((
+            std::path::PathBuf::from(format!("{}:\\", char::from(letra as u8))),
+            nombre,
+        ));
+    }
+    lista
+}
+
 fn sanitizar_id(texto: &str) -> String {
     texto
         .chars()
@@ -343,8 +388,27 @@ impl VideoScannerApp {
         let mut nodos = Vec::new();
         let disks = Disks::new_with_refreshed_list();
 
-        for disk in &disks {
-            let punto = disk.mount_point().to_path_buf();
+        let mut unidades: Vec<(std::path::PathBuf, String)> = disks
+            .list()
+            .iter()
+            .map(|d| {
+                (
+                    d.mount_point().to_path_buf(),
+                    d.name().to_string_lossy().to_string(),
+                )
+            })
+            .collect();
+        for (punto_red, nombre_red) in unidades_de_red() {
+            let ya_listada = unidades.iter().any(|(p, _)| {
+                p.to_string_lossy()
+                    .eq_ignore_ascii_case(&punto_red.to_string_lossy())
+            });
+            if !ya_listada {
+                unidades.push((punto_red, nombre_red));
+            }
+        }
+
+        for (punto, etiqueta_vol) in unidades {
             let letra = punto.to_string_lossy().replace([':', '\\', '/'], "");
             let id_disco = if letra.is_empty() {
                 "raiz".to_string()
@@ -356,7 +420,6 @@ impl VideoScannerApp {
             } else {
                 format!("{}:", letra)
             };
-            let etiqueta_vol = disk.name().to_string_lossy().to_string();
             let clave_unica = format!("{}_{}", id_disco, sanitizar_id(&etiqueta_vol));
             let es_c = letra.eq_ignore_ascii_case("c");
 

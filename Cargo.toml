@@ -7,7 +7,7 @@ edition = "2021"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ssh2 = { version = "0.9", features = ["vendored-openssl", "openssl-on-win32"] }
 tray-icon = "0.19"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Security_Cryptography"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_NetworkManagement_WNet"] }
 walkdir = "2.5"
 sysinfo = "0.33"
 html-escape = "0.2"
