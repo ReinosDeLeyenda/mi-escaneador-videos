@@ -158,7 +158,7 @@ pub fn generar_indice(
     );
 
     html.push_str(&format!(
-        "<div class=\"top-bar\"><h1>Inventario General de Vídeos</h1><button id=\"btnTema\" class=\"btn-tema\" onclick=\"toggleTema()\">🌙 Modo Oscuro</button></div><div class=\"resumen-global\"><div class=\"resumen-item\"><span>Discos en Catálogo</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Películas</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Series</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Capítulos de series</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Total de Vídeos</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Espacio Total en Vídeos</span><strong>{}</strong></div></div>",
+        "<div class=\"top-bar\"><h1>Inventario General de Vídeos</h1><div style=\"display:flex;gap:0.6rem;align-items:center;\"><a href=\"novedades.html\" class=\"btn-volver\">\u{1F195} \u{DA}ltimas novedades</a><button id=\"btnTema\" class=\"btn-tema\" onclick=\"toggleTema()\">🌙 Modo Oscuro</button></div></div><div class=\"resumen-global\"><div class=\"resumen-item\"><span>Discos en Catálogo</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Películas</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Series</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Capítulos de series</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Total de Vídeos</span><strong>{}</strong></div><div class=\"resumen-item\"><span>Espacio Total en Vídeos</span><strong>{}</strong></div></div>",
         resumenes.len(),
         total_peliculas,
         total_series,

@@ -130,6 +130,8 @@ fn ejecutar_escaneo_interno(
     let cache_estaba_vacia = cache.entradas.is_empty();
     let mut hubo_nuevos_en_cache = false;
     let mut algun_escaneo_exitoso = false;
+    let mut novedades_para_historial: Vec<crate::web::novedades_page::NovedadRegistrada> =
+        Vec::new();
     let mut total_nuevos = 0_usize;
 
     for (idx, obj) in objetivos.iter().enumerate() {
@@ -376,6 +378,7 @@ fn ejecutar_escaneo_interno(
         let num_novedades = novedades.len();
         total_nuevos += num_novedades;
 
+        novedades_para_historial.extend(crate::web::novedades_page::convertir(&obj.titulo, &novedades));
         let items_busqueda = construir_items_busqueda(&videos_encontrados, obj.es_peliculas);
 
         let resumen = ResumenDisco {
@@ -420,6 +423,7 @@ fn ejecutar_escaneo_interno(
         cache.guardar();
     }
 
+    crate::web::novedades_page::registrar_y_generar(novedades_para_historial, archivo_indice);
     let mut todos_los_discos: Vec<ResumenDisco> = historial.values().cloned().collect();
     todos_los_discos.sort_by(|a, b| {
         b.conectado

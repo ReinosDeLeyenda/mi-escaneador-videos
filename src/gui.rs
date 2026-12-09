@@ -544,6 +544,18 @@ impl eframe::App for VideoScannerApp {
                 });
 
                 if ui
+                    .button("\u{DA}ltimas novedades")
+                    .on_hover_text("Abre la p\u{E1}gina con las novedades acumuladas de todos los escaneos")
+                    .clicked()
+                {
+                    if std::path::Path::new("web\\novedades.html").exists() {
+                        let _ = std::process::Command::new("cmd")
+                            .args(["/C", "start", "", "web\\novedades.html"])
+                            .spawn();
+                    }
+                }
+
+                if ui
                     .button("Minimizar a la bandeja")
                     .on_hover_text("Oculta la ventana y deja un icono junto al reloj. El escaneo y la subida siguen en segundo plano.")
                     .clicked()
