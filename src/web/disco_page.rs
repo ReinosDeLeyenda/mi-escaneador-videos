@@ -1,8 +1,9 @@
-﻿use crate::models::{ResumenDisco, VideoInfo};
+use crate::models::{ResumenDisco, VideoInfo};
 use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
 use std::collections::BTreeSet;
+use crate::web::ruta_web;
 use std::fs;
 use std::io;
 
@@ -251,20 +252,20 @@ pub fn generar_html_disco(
         }
     }
 
-    let pie_html = if modo_php { fs::write("recursos_disco_js.txt", JS)?; String::from("</tbody></table>\n<script>\n<?php if (file_exists('recursos_disco_js.txt')) { readfile('recursos_disco_js.txt'); } ?>\n</script>\n</body>\n</html>") } else { format!("</tbody></table><script>{}</script></body></html>", JS) };
+    let pie_html = if modo_php { fs::write(ruta_web("recursos_disco_js.txt"), JS)?; String::from("</tbody></table>\n<script>\n<?php if (file_exists('recursos_disco_js.txt')) { readfile('recursos_disco_js.txt'); } ?>\n</script>\n</body>\n</html>") } else { format!("</tbody></table><script>{}</script></body></html>", JS) };
 
     if modo_php {
         let archivo_txt = format!("reporte_{}.txt", resumen.id_disco);
-        fs::write(&archivo_txt, &filas_tabla)?;
+        fs::write(ruta_web(&archivo_txt), &filas_tabla)?;
 
         let php_envoltorio = format!(
             "{}\n<?php if (file_exists('{}')) {{ readfile('{}'); }} ?>\n{}",
             cabecera_html, archivo_txt, archivo_txt, pie_html
         );
-        fs::write(&resumen.archivo_html, php_envoltorio)?;
+        fs::write(ruta_web(&resumen.archivo_html), php_envoltorio)?;
     } else {
         let html_completo = format!("{}{}{}", cabecera_html, filas_tabla, pie_html);
-        fs::write(&resumen.archivo_html, html_completo)?;
+        fs::write(ruta_web(&resumen.archivo_html), html_completo)?;
     }
 
     Ok(())

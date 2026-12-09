@@ -20,7 +20,7 @@ pub struct EstadoFtp {
 
 fn listar_archivos_web(modo_php: bool) -> Vec<PathBuf> {
     let mut archivos = Vec::new();
-    let Ok(entradas) = fs::read_dir(".") else {
+    let Ok(entradas) = fs::read_dir(crate::web::DIR_WEB) else {
         return archivos;
     };
 

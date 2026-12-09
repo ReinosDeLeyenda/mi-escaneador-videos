@@ -19,6 +19,9 @@ jobs:
       - name: Instalar Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cachear dependencias de Rust
+        uses: Swatinem/rust-cache@v2
+
       - name: Compilar aplicación en modo Release
         run: cargo build --release
 
@@ -54,7 +57,9 @@ jobs:
             1. Descarga **`video_scanner.exe`** y **`ffprobe.exe`** desde la sección **Assets** de abajo.
             2. Coloca ambos archivos en la **misma carpeta**.
             3. Ejecuta `video_scanner.exe` con doble clic.
-            4. Al finalizar, abre el archivo **`reporte_videos.html`** generado en esa misma carpeta.
+            4. Al finalizar, se crea la carpeta **`web`** junto al programa con todo lo que hay que publicar.
+            5. Abre **`web\index_videos.html`** para ver el catálogo (o **`web\index.php`** si usas el modo PHP, con un servidor PHP).
+            6. Para subirlo a tu hosting desde la propia app, usa FTP, FTPS (host con prefijo `ftpes://`) o SFTP (host con prefijo `sftp://`).
           files: |
             target/release/video_scanner.exe
             ffprobe_dist/ffprobe.exe

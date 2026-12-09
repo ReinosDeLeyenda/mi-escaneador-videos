@@ -3,6 +3,7 @@ use crate::web::disco_page::{construir_opciones_idioma, formatear_tamano};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
 use std::collections::BTreeSet;
+use crate::web::{ruta_web, DIR_WEB};
 use std::fs;
 use std::io;
 
@@ -11,7 +12,7 @@ const INDEX_JS: &str = include_str!("index_scripts.js");
 const MAX_BYTES_JS_CHUNK: usize = 800_000;
 
 fn limpiar_catalogos_anteriores() {
-    if let Ok(entradas) = fs::read_dir(".") {
+    if let Ok(entradas) = fs::read_dir(DIR_WEB) {
         for entry in entradas.flatten() {
             let path = entry.path();
             if let Some(nombre) = path.file_name().and_then(|n| n.to_str()) {
@@ -85,7 +86,7 @@ pub fn generar_indice(
 
             let archivo_txt = format!("catalogo_{}.txt", r.id_disco);
             let json_str = serde_json::to_string(&items_disco).unwrap_or_else(|_| "[]".to_string());
-            fs::write(&archivo_txt, json_str)?;
+            fs::write(ruta_web(&archivo_txt), json_str)?;
 
             scripts_catalogos_html.push_str(&format!(
                 "<script>window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat(<?php if (file_exists('{}')) {{ readfile('{}'); }} else {{ echo '[]'; }} ?>);</script>\n",
@@ -127,7 +128,7 @@ pub fn generar_indice(
                         "window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat({});",
                         arr_str
                     );
-                    fs::write(&archivo_js, contenido_js)?;
+                    fs::write(ruta_web(&archivo_js), contenido_js)?;
                     scripts_catalogos_html.push_str(&format!(
                         "<script src=\"{}\"></script>\n",
                         encode_text(&archivo_js)
@@ -154,7 +155,7 @@ pub fn generar_indice(
                     "window.CATALOGO_GLOBAL = (window.CATALOGO_GLOBAL || []).concat({});",
                     arr_str
                 );
-                fs::write(&archivo_js, contenido_js)?;
+                fs::write(ruta_web(&archivo_js), contenido_js)?;
                 scripts_catalogos_html.push_str(&format!(
                     "<script src=\"{}\"></script>\n",
                     encode_text(&archivo_js)
@@ -231,6 +232,6 @@ pub fn generar_indice(
         INDEX_JS
     ));
 
-    fs::write(archivo_indice, html)?;
+    fs::write(ruta_web(archivo_indice), html)?;
     Ok(())
 }
