@@ -15,12 +15,20 @@ pub struct VideoScannerApp {
     minimo_videos: usize,
     modo_php: bool,
     mostrar_panel_ftp: bool,
+    bandeja: Option<tray_icon::TrayIcon>,
     ftp_host: String,
     ftp_usuario: String,
     ftp_clave: String,
     ftp_carpeta: String,
     estado: Arc<Mutex<EstadoCompartido>>,
     estado_ftp: Arc<Mutex<EstadoFtp>>,
+}
+
+fn restaurar_ventana(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    ctx.request_repaint();
 }
 
 fn sanitizar_id(texto: &str) -> String {
@@ -59,6 +67,7 @@ impl VideoScannerApp {
             minimo_videos: minimo,
             modo_php,
             mostrar_panel_ftp: false,
+            bandeja: None,
             ftp_host,
             ftp_usuario,
             ftp_clave,
@@ -71,6 +80,58 @@ impl VideoScannerApp {
             })),
             estado_ftp: Arc::new(Mutex::new(EstadoFtp::default())),
         }
+    }
+
+    pub fn crear_bandeja(&mut self, ctx: &egui::Context) {
+        let icono = crate::icon::generar_icono_claqueta();
+        let Ok(icono_bandeja) = tray_icon::Icon::from_rgba(icono.rgba, icono.width, icono.height)
+        else {
+            return;
+        };
+
+        let menu = tray_icon::menu::Menu::new();
+        let item_mostrar = tray_icon::menu::MenuItem::new("Mostrar", true, None);
+        let item_salir = tray_icon::menu::MenuItem::new("Salir", true, None);
+        if menu.append(&item_mostrar).is_err() || menu.append(&item_salir).is_err() {
+            return;
+        }
+        let id_mostrar = item_mostrar.id().clone();
+        let id_salir = item_salir.id().clone();
+
+        let Ok(bandeja) = tray_icon::TrayIconBuilder::new()
+            .with_menu(Box::new(menu))
+            .with_menu_on_left_click(false)
+            .with_tooltip("Escaneador de V\u{ED}deos")
+            .with_icon(icono_bandeja)
+            .build()
+        else {
+            return;
+        };
+
+        let ctx_hilo = ctx.clone();
+        thread::spawn(move || {
+            let eventos_menu = tray_icon::menu::MenuEvent::receiver();
+            let eventos_icono = tray_icon::TrayIconEvent::receiver();
+            loop {
+                while let Ok(ev) = eventos_menu.try_recv() {
+                    if ev.id == id_mostrar {
+                        restaurar_ventana(&ctx_hilo);
+                    } else if ev.id == id_salir {
+                        restaurar_ventana(&ctx_hilo);
+                        ctx_hilo.send_viewport_cmd(egui::ViewportCommand::Close);
+                        ctx_hilo.request_repaint();
+                    }
+                }
+                while let Ok(ev) = eventos_icono.try_recv() {
+                    if let tray_icon::TrayIconEvent::DoubleClick { .. } = ev {
+                        restaurar_ventana(&ctx_hilo);
+                    }
+                }
+                thread::sleep(std::time::Duration::from_millis(100));
+            }
+        });
+
+        self.bandeja = Some(bandeja);
     }
 
     fn cargar_discos(config: Option<&ConfiguracionApp>) -> Vec<NodoDirectorio> {
@@ -252,59 +313,90 @@ impl eframe::App for VideoScannerApp {
                     ui.add(egui::DragValue::new(&mut self.minimo_videos).range(1..=1000));
 
                     ui.separator();
-                    let texto_salida = if self.modo_php {
-                        "🐘 Salida: PHP + TXT + JS"
-                    } else {
-                        "🌐 Salida: HTML + JS"
-                    };
                     if ui
-                        .button(texto_salida)
-                        .on_hover_text("Alterna entre HTML+JS normal y PHP+TXT+JS (para hostings que limitan archivos HTML/PHP a 1 MB)")
+                        .button("\u{2699} Ajustes")
+                        .on_hover_text("Salida (HTML o PHP) y datos de subida FTP / FTPS / SFTP")
                         .clicked()
                     {
-                        self.modo_php = !self.modo_php;
-                    }
-
-                    if ui.button("⚙ Datos FTP").clicked() {
                         self.mostrar_panel_ftp = !self.mostrar_panel_ftp;
                     }
                 });
+
+                if ui
+                    .button("\u{2796} Minimizar a la bandeja")
+                    .on_hover_text("Oculta la ventana y deja un icono junto al reloj. El escaneo y la subida siguen en segundo plano.")
+                    .clicked()
+                {
+                    if self.bandeja.is_some() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                    } else {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                    }
+                }
             });
 
             if self.mostrar_panel_ftp {
                 ui.add_space(6.0);
                 ui.group(|ui| {
-                    ui.label(egui::RichText::new("Configuración de subida FTP:").strong());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Host:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.ftp_host)
-                                .hint_text("ftpupload.net")
-                                .desired_width(140.0),
-                        );
-                        ui.label("Usuario:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.ftp_usuario)
-                                .hint_text("epiz_12345")
-                                .desired_width(110.0),
-                        );
-                        ui.label("Clave:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.ftp_clave)
-                                .password(true)
-                                .desired_width(100.0),
-                        );
-                        ui.label("Carpeta:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.ftp_carpeta)
-                                .hint_text("htdocs")
-                                .desired_width(90.0),
-                        );
-                        if ui.button("💾 Guardar").clicked() {
-                            self.guardar_seleccion_actual();
-                            self.mostrar_panel_ftp = false;
-                        }
-                    });
+                    ui.label(egui::RichText::new("\u{2699} Ajustes").strong());
+                    ui.add_space(4.0);
+
+                    ui.label(egui::RichText::new("Salida").strong());
+                    ui.checkbox(
+                        &mut self.modo_php,
+                        "\u{1F418} Modo hosting PHP (PHP + TXT + JS en lugar de HTML + JS)",
+                    )
+                    .on_hover_text("Para hostings que limitan los archivos HTML/PHP a 1 MB");
+
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new("Subida al servidor").strong());
+                    egui::Grid::new("rejilla_ajustes_ftp")
+                        .num_columns(2)
+                        .spacing([8.0, 6.0])
+                        .show(ui, |ui| {
+                            ui.label("Host:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.ftp_host)
+                                    .hint_text("sftp://servidor:22")
+                                    .desired_width(300.0),
+                            );
+                            ui.end_row();
+
+                            ui.label("Usuario:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.ftp_usuario)
+                                    .desired_width(300.0),
+                            );
+                            ui.end_row();
+
+                            ui.label("Clave:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.ftp_clave)
+                                    .password(true)
+                                    .desired_width(300.0),
+                            );
+                            ui.end_row();
+
+                            ui.label("Carpeta remota:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.ftp_carpeta)
+                                    .hint_text("public_html")
+                                    .desired_width(300.0),
+                            );
+                            ui.end_row();
+                        });
+                    ui.label(
+                        egui::RichText::new(
+                            "Prefijos del host: sftp:// (SSH), ftpes:// (FTP con TLS), ftps:// (TLS impl\u{ED}cito). Sin prefijo es FTP normal.",
+                        )
+                        .size(12.0)
+                        .color(egui::Color32::GRAY),
+                    );
+                    ui.add_space(4.0);
+                    if ui.button("\u{1F4BE} Guardar").clicked() {
+                        self.guardar_seleccion_actual();
+                        self.mostrar_panel_ftp = false;
+                    }
                 });
             }
 
@@ -501,14 +593,15 @@ impl eframe::App for VideoScannerApp {
                             .color(egui::Color32::from_rgb(22, 101, 52)),
                     );
                     if st.indice_generado {
-                        let archivo_abrir = if self.modo_php {
+                        let nombre_indice = if self.modo_php {
                             "index.php"
                         } else {
                             "index_videos.html"
                         };
+                        let archivo_abrir = format!("{}\\{}", crate::web::DIR_WEB, nombre_indice);
                         if ui.button("🌐 Abrir Índice").clicked() {
                             let _ = std::process::Command::new("cmd")
-                                .args(["/C", "start", "", archivo_abrir])
+                                .args(["/C", "start", "", &archivo_abrir])
                                 .spawn();
                         }
                     }

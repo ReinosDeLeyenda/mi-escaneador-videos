@@ -33,6 +33,10 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Escaneador de Vídeos",
         opciones,
-        Box::new(|_cc| Ok(Box::new(VideoScannerApp::new()))),
+        Box::new(|cc| {
+            let mut app = VideoScannerApp::new();
+            app.crear_bandeja(&cc.egui_ctx);
+            Ok(Box::new(app))
+        }),
     )
 }
