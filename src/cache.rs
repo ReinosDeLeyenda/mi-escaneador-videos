@@ -18,6 +18,8 @@ pub struct EntradaCache {
     pub audios: String,
     #[serde(default)]
     pub canales: String,
+    #[serde(default)]
+    pub version: u8,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -54,4 +56,13 @@ impl CacheVideos {
         }
         (0, 0)
     }
+}
+
+/// Version del formato de la cache. La 2 incluye Atmos, DTS:X, 2.1, 7.1 e Inmersivo.
+pub const VERSION_CACHE: u8 = 2;
+
+/// Entradas anteriores con sonido envolvente u "Otros" pudieron ocultar un 7.1, 2.1,
+/// Atmos o DTS:X: se vuelven a analizar una vez. Las de solo Mono/Stereo no cambian.
+pub fn requiere_reanalisis(e: &EntradaCache) -> bool {
+    e.version < VERSION_CACHE && (e.canales.contains("5.1") || e.canales.contains("Otros"))
 }

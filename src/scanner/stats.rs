@@ -39,6 +39,11 @@ pub fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
                 "Mono" => stats.mono += 1,
                 "Stereo" => stats.stereo += 1,
                 "5.1" => stats.surround_51 += 1,
+                "2.1" => stats.dos_uno += 1,
+                "7.1" => stats.siete_uno += 1,
+                "Atmos" => stats.atmos += 1,
+                "DTS:X" => stats.dtsx += 1,
+                "Inmersivo" => stats.inmersivo += 1,
                 "Otros" => stats.otros_canales += 1,
                 _ => {}
             }

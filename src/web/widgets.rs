@@ -102,16 +102,21 @@ pub fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
 
     let q_idiomas = generar_svg_quesito("Distribución por Idioma", "idioma", &segs_idiomas);
 
-    let q_canales = generar_svg_quesito(
-        "Distribución por Canales",
-        "canales",
-        &[
-            ("5.1", stats.surround_51, "#6366f1"),
-            ("Stereo", stats.stereo, "#06b6d4"),
-            ("Mono", stats.mono, "#eab308"),
-            ("Otros", stats.otros_canales, "#94a3b8"),
-        ],
-    );
+    let segs_canales: Vec<(&str, usize, &str)> = vec![
+        ("5.1", stats.surround_51, "#6366f1"),
+        ("7.1", stats.siete_uno, "#8b5cf6"),
+        ("Stereo", stats.stereo, "#06b6d4"),
+        ("2.1", stats.dos_uno, "#14b8a6"),
+        ("Mono", stats.mono, "#eab308"),
+        ("Atmos", stats.atmos, "#ec4899"),
+        ("DTS:X", stats.dtsx, "#f97316"),
+        ("Inmersivo", stats.inmersivo, "#22c55e"),
+        ("Otros", stats.otros_canales, "#94a3b8"),
+    ]
+    .into_iter()
+    .filter(|s| s.1 > 0)
+    .collect();
+    let q_canales = generar_svg_quesito("Distribuci\u{F3}n por Canales", "canales", &segs_canales);
 
     format!(
         "<div class=\"graficos-grid\">{}{}{}{}</div>",

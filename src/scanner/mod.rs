@@ -153,6 +153,7 @@ pub fn ejecutar_escaneo(
                         && entry.modificado_seg == modificado_seg
                         && !entry.audios.is_empty()
                         && !entry.canales.is_empty()
+                        && !crate::cache::requiere_reanalisis(entry)
                     {
                         desde_cache.fetch_add(1, Ordering::Relaxed);
                         Some((
@@ -170,6 +171,16 @@ pub fn ejecutar_escaneo(
                     None
                 };
 
+                let era_conocido = cache
+                    .entradas
+                    .get(&ruta)
+                    .map(|e| {
+                        e.tamano_bytes == tamano_bytes
+                            && e.modificado_seg == modificado_seg
+                            && !e.audios.is_empty()
+                            && !e.canales.is_empty()
+                    })
+                    .unwrap_or(false);
                 let (resolucion, pixeles_totales, ancho, alto, mut audios, canales, es_nuevo) =
                     match datos_video {
                         Some(cached) => (
@@ -189,6 +200,7 @@ pub fn ejecutar_escaneo(
                                         alto: analizado.3,
                                         audios: analizado.4.clone(),
                                         canales: analizado.5.clone(),
+                                        version: crate::cache::VERSION_CACHE,
                                     },
                                 ));
                             }
@@ -199,7 +211,7 @@ pub fn ejecutar_escaneo(
                                 analizado.3,
                                 analizado.4,
                                 analizado.5,
-                                true,
+                                !era_conocido,
                             )
                         }
                     };
@@ -236,6 +248,7 @@ pub fn ejecutar_escaneo(
                                     alto,
                                     audios: audios.clone(),
                                     canales: canales.clone(),
+                                    version: crate::cache::VERSION_CACHE,
                                 },
                             ));
                         }

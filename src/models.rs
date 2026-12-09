@@ -22,6 +22,16 @@ pub struct EstadisticasGraficos {
     pub surround_51: usize,
     #[serde(default)]
     pub otros_canales: usize,
+    #[serde(default)]
+    pub dos_uno: usize,
+    #[serde(default)]
+    pub siete_uno: usize,
+    #[serde(default)]
+    pub atmos: usize,
+    #[serde(default)]
+    pub dtsx: usize,
+    #[serde(default)]
+    pub inmersivo: usize,
 }
 
 impl EstadisticasGraficos {
@@ -38,6 +48,11 @@ impl EstadisticasGraficos {
         self.stereo += otra.stereo;
         self.surround_51 += otra.surround_51;
         self.otros_canales += otra.otros_canales;
+        self.dos_uno += otra.dos_uno;
+        self.siete_uno += otra.siete_uno;
+        self.atmos += otra.atmos;
+        self.dtsx += otra.dtsx;
+        self.inmersivo += otra.inmersivo;
         for (lang, count) in &otra.idiomas {
             *self.idiomas.entry(lang.clone()).or_insert(0) += count;
         }
