@@ -3,14 +3,20 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub fn etiqueta_calidad(ancho: u64, alto: u64) -> &'static str {
-    if ancho >= 3800 || alto >= 2100 {
+    if ancho == 0 && alto == 0 {
+        "SD / Otras"
+    } else if ancho >= 3800 || alto >= 2100 {
         "UHD (4K)"
     } else if ancho >= 1900 || alto >= 1000 {
         "FHD (1080p)"
     } else if ancho >= 1200 || alto >= 700 {
         "HD (720p)"
+    } else if ancho >= 960 || alto >= 540 {
+        "SD (576p)"
+    } else if ancho >= 640 || alto >= 400 {
+        "SD (480p)"
     } else {
-        "SD / Otras"
+        "SD (<480p)"
     }
 }
 

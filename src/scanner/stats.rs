@@ -6,14 +6,14 @@ use std::collections::BTreeSet;
 pub fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
     let mut stats = EstadisticasGraficos::default();
     for v in videos {
-        if v.ancho >= 3800 || v.alto >= 2100 {
-            stats.uhd += 1;
-        } else if v.ancho >= 1900 || v.alto >= 1000 {
-            stats.fhd += 1;
-        } else if v.ancho >= 1200 || v.alto >= 700 {
-            stats.hd += 1;
-        } else {
-            stats.otras_calidades += 1;
+        match etiqueta_calidad(v.ancho, v.alto) {
+            "UHD (4K)" => stats.uhd += 1,
+            "FHD (1080p)" => stats.fhd += 1,
+            "HD (720p)" => stats.hd += 1,
+            "SD (576p)" => stats.sd576 += 1,
+            "SD (480p)" => stats.sd480 += 1,
+            "SD (<480p)" => stats.sd_menos += 1,
+            _ => stats.otras_calidades += 1,
         }
 
         match v.extension.to_lowercase().as_str() {

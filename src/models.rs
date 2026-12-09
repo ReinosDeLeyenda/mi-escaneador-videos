@@ -8,6 +8,12 @@ pub struct EstadisticasGraficos {
     pub fhd: usize,
     pub hd: usize,
     pub otras_calidades: usize,
+    #[serde(default)]
+    pub sd576: usize,
+    #[serde(default)]
+    pub sd480: usize,
+    #[serde(default)]
+    pub sd_menos: usize,
     pub mkv: usize,
     pub mp4: usize,
     pub avi: usize,
@@ -50,6 +56,9 @@ impl EstadisticasGraficos {
         self.fhd += otra.fhd;
         self.hd += otra.hd;
         self.otras_calidades += otra.otras_calidades;
+        self.sd576 += otra.sd576;
+        self.sd480 += otra.sd480;
+        self.sd_menos += otra.sd_menos;
         self.mkv += otra.mkv;
         self.mp4 += otra.mp4;
         self.avi += otra.avi;

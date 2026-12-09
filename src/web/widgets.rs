@@ -74,16 +74,19 @@ fn agrupar_en_otros<'a>(
     v
 }
 pub fn bloque_quesitos_html(stats: &EstadisticasGraficos) -> String {
-    let q_calidad = generar_svg_quesito(
-        "Distribución por Calidad",
-        "calidad",
-        &[
-            ("UHD (4K)", stats.uhd, "#8b5cf6"),
-            ("FHD (1080p)", stats.fhd, "#2563eb"),
-            ("HD (720p)", stats.hd, "#10b981"),
-            ("SD / Otras", stats.otras_calidades, "#94a3b8"),
-        ],
-    );
+    let segs_calidad: Vec<(&str, usize, &str)> = vec![
+        ("UHD (4K)", stats.uhd, "#8b5cf6"),
+        ("FHD (1080p)", stats.fhd, "#2563eb"),
+        ("HD (720p)", stats.hd, "#10b981"),
+        ("SD (576p)", stats.sd576, "#f59e0b"),
+        ("SD (480p)", stats.sd480, "#f97316"),
+        ("SD (<480p)", stats.sd_menos, "#ef4444"),
+        ("SD / Otras", stats.otras_calidades, "#94a3b8"),
+    ]
+    .into_iter()
+    .filter(|s| s.1 > 0)
+    .collect();
+    let q_calidad = generar_svg_quesito("Distribuci\u{F3}n por Calidad", "calidad", &segs_calidad);
     let q_formato = generar_svg_quesito(
         "Distribución por Formato",
         "formato",
