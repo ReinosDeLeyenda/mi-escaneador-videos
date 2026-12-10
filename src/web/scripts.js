@@ -365,7 +365,7 @@ limpiarFiltrosDisco = function () {
 // === FILTRO RAPIDO v2 (indice precalculado + una sola pasada + debounce; canales, codec y subtitulos) ===
 let _idxFiltro = null;
 let _tFiltro = null;
-let _principalesOtros = { canales: [], codec: [], calidad: [] };
+let _principalesOtros = { canales: [], codec: [], calidad: [], idioma: [] };
 
 function _lista(v) {
     return (v || "").toLowerCase().split(" / ").map(s => s.trim()).filter(s => s !== "");
@@ -378,7 +378,7 @@ function _vsel(id) {
 
 function _okLista(arr, q, principales) {
     if (q === "") return true;
-    if (q === "__otros__") return arr.some(t => t !== "-" && !principales.includes(t));
+    if (q === "__otros__") return arr.some(t => t !== "-" && t !== "sin audio" && !principales.includes(t));
     return arr.includes(q);
 }
 
@@ -447,7 +447,7 @@ function filtrarRapido() {
     const cumple = (o) =>
         (qTexto === "" || o.texto.includes(qTexto)) &&
         _okCalidad(o.cal, qCal) &&
-        (qAud === "" || o.aud.includes(qAud)) &&
+        _okLista(o.aud, qAud, _principalesOtros.idioma) &&
         _okLista(o.can, qCh, prCan) &&
         _okLista(o.cod, qCod, prCod) &&
         _okLista(o.sub, qSub, []);
@@ -598,16 +598,7 @@ filtrarDesdeQuesito = function (tipo, valor) {
     if (tipo === "calidad") {
         activarQuesitoLista("calidad", "filtroCalidad", valor);
     } else if (tipo === "idioma") {
-        const selAud = document.getElementById("filtroAudio");
-        if (selAud) {
-            if (valor === "Otros") {
-                const top = principalesDeQuesito("idioma");
-                const resto = Array.from(selAud.options).map(o => o.value).filter(v => v && !top.includes(v.toLowerCase()));
-                selAud.value = resto.length > 0 ? resto[0] : "";
-            } else {
-                alternar("filtroAudio", valor);
-            }
-        }
+        activarQuesitoLista("idioma", "filtroAudio", valor);
     } else if (tipo === "formato") {
         const valLower = valor.toLowerCase();
         filtroFormatoQuesito = (filtroFormatoQuesito === valLower) ? "" : valLower;

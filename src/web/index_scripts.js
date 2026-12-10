@@ -328,7 +328,7 @@ limpiarFiltrosGlobal = function () {
 const LIMITE_FILAS_GLOBAL = 250;
 let _idxGlobal = null;
 let _tGlobal = null;
-let _principalesOtros = { canales: [], codec: [], calidad: [] };
+let _principalesOtros = { canales: [], codec: [], calidad: [], idioma: [] };
 
 function _lista(v) {
     return (v || "").toLowerCase().split(" / ").map(s => s.trim()).filter(s => s !== "");
@@ -336,7 +336,7 @@ function _lista(v) {
 
 function _okLista(arr, q, principales) {
     if (q === "") return true;
-    if (q === "__otros__") return arr.some(t => t !== "-" && !principales.includes(t));
+    if (q === "__otros__") return arr.some(t => t !== "-" && t !== "sin audio" && !principales.includes(t));
     return arr.includes(q);
 }
 
@@ -391,7 +391,7 @@ function _okCalidad(cal, q) {
 function _cumpleGlobal(o, q) {
     if (q.texto !== "" && !o.t.includes(q.texto)) return false;
     if (!_okCalidad(o.cal, q.cal)) return false;
-    if (q.aud !== "" && !o.aud.includes(q.aud)) return false;
+    if (!_okLista(o.aud, q.aud, _principalesOtros.idioma)) return false;
     if (!_okLista(o.can, q.can, _principalesOtros.canales)) return false;
     if (!_okLista(o.cod, q.cod, _principalesOtros.codec)) return false;
     if (!_okLista(o.sub, q.sub, [])) return false;
@@ -451,7 +451,7 @@ function buscarGlobalRapido() {
                     titulo: it.titulo, detalle: oks.length + " de " + it.detalle,
                     formato: it.formato,
                     calidad: (q.cal !== "" && q.cal !== "__otros__") ? q.cal.toUpperCase() : it.calidad,
-                    audios: q.aud !== "" ? q.aud.toUpperCase() : it.audios,
+                    audios: (q.aud !== "" && q.aud !== "__otros__") ? q.aud.toUpperCase() : it.audios,
                     tamano: it.tamano, ruta: it.ruta, esCabecera: true
                 });
                 for (const ep of oks) {
@@ -603,16 +603,7 @@ filtrarDesdeQuesito = function (tipo, valor) {
     if (tipo === "calidad") {
         activarQuesitoLista("calidad", "filtroGlobalCalidad", valor);
     } else if (tipo === "idioma") {
-        const selAud = document.getElementById("filtroGlobalAudio");
-        if (selAud) {
-            if (valor === "Otros") {
-                const top = principalesDeQuesito("idioma");
-                const resto = Array.from(selAud.options).map(o => o.value).filter(v => v && !top.includes(v.toLowerCase()));
-                selAud.value = resto.length > 0 ? resto[0] : "";
-            } else {
-                alternar("filtroGlobalAudio", valor);
-            }
-        }
+        activarQuesitoLista("idioma", "filtroGlobalAudio", valor);
     } else if (tipo === "formato") {
         alternar("filtroGlobalFormato", valor.toLowerCase());
     } else if (tipo === "canales") {
