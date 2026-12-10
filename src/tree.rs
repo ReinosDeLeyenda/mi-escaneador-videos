@@ -1,6 +1,7 @@
 use crate::scanner::es_carpeta_sistema;
 use eframe::egui;
-use std::collections::HashSet;
+use crate::models::{etiqueta_categoria, CATEGORIAS_VIDEO};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -25,6 +26,10 @@ pub struct NodoDirectorio {
     pub hijos_cargados: bool,
     pub hijos: Vec<NodoDirectorio>,
     pub excluidas_guardadas: HashSet<PathBuf>,
+    pub categoria: String,
+    pub categoria_efectiva: String,
+    pub categoria_heredada: String,
+    pub categorias_guardadas: HashMap<PathBuf, String>,
 }
 
 impl NodoDirectorio {
@@ -72,8 +77,62 @@ impl NodoDirectorio {
             hijos_cargados: false,
             hijos: Vec::new(),
             excluidas_guardadas,
+            categoria: String::new(),
+            categoria_efectiva: String::new(),
+            categoria_heredada: String::new(),
+            categorias_guardadas: HashMap::new(),
         }
     }
+
+    fn propagar_categoria(&mut self, heredada: &str) {
+        self.categoria_heredada = heredada.to_string();
+        self.categoria_efectiva = if self.categoria.is_empty() {
+            heredada.to_string()
+        } else {
+            self.categoria.clone()
+        };
+        self.es_peliculas = matches!(
+            self.categoria_efectiva.as_str(),
+            "Peliculas" | "Multilogias"
+        );
+        let efectiva = self.categoria_efectiva.clone();
+        for hijo in &mut self.hijos {
+            hijo.propagar_categoria(&efectiva);
+        }
+    }
+
+    pub fn establecer_categoria(&mut self, nueva: String, heredada: &str) {
+        self.categoria = nueva;
+        self.propagar_categoria(heredada);
+    }
+
+    pub fn aplicar_categorias_raiz(&mut self, mapa: &HashMap<PathBuf, String>, por_defecto: &str) {
+        self.categorias_guardadas = mapa.clone();
+        self.categoria = mapa
+            .get(&self.ruta)
+            .cloned()
+            .unwrap_or_else(|| por_defecto.to_string());
+        self.propagar_categoria("");
+    }
+
+    pub fn recopilar_categorias(&self, mapa: &mut HashMap<PathBuf, String>) {
+        if !self.categoria.is_empty() {
+            mapa.insert(self.ruta.clone(), self.categoria.clone());
+        }
+        if !self.hijos_cargados {
+            for (p, c) in &self.categorias_guardadas {
+                if p.starts_with(&self.ruta) && p != &self.ruta {
+                    mapa.insert(p.clone(), c.clone());
+                }
+            }
+        } else {
+            for hijo in &self.hijos {
+                hijo.recopilar_categorias(mapa);
+            }
+        }
+    }
+
+    pub fn etiqueta_efectiva_placeholder_no_usar(&self) {}
 
     pub fn etiqueta_efectiva(&self) -> String {
         let limpia = self.etiqueta_usuario.trim();
@@ -121,6 +180,16 @@ impl NodoDirectorio {
                     EstadoCheck::Marcado
                 };
 
+                let cat_explicita = self
+                    .categorias_guardadas
+                    .get(&path)
+                    .cloned()
+                    .unwrap_or_default();
+                let cat_efectiva = if cat_explicita.is_empty() {
+                    self.categoria_efectiva.clone()
+                } else {
+                    cat_explicita.clone()
+                };
                 self.hijos.push(NodoDirectorio {
                     clave_unica: self.clave_unica.clone(),
                     id_disco: self.id_disco.clone(),
@@ -135,6 +204,10 @@ impl NodoDirectorio {
                     hijos_cargados: false,
                     hijos: Vec::new(),
                     excluidas_guardadas: self.excluidas_guardadas.clone(),
+                    categoria: cat_explicita,
+                    categoria_efectiva: cat_efectiva,
+                    categoria_heredada: self.categoria_efectiva.clone(),
+                    categorias_guardadas: self.categorias_guardadas.clone(),
                 });
             }
         }
@@ -251,6 +324,44 @@ impl NodoDirectorio {
                 }
             }
 
+            ui.add_space(6.0);
+            ui.add_enabled_ui(habilitado, |ui| {
+                let heredada = self.categoria_heredada.clone();
+                let texto_combo = if self.categoria.is_empty() {
+                    format!("\u{21B3} {}", etiqueta_categoria(&self.categoria_efectiva))
+                } else {
+                    etiqueta_categoria(&self.categoria).to_string()
+                };
+                let mut elegida: Option<String> = None;
+                egui::ComboBox::from_id_salt(("categoria", &self.ruta))
+                    .selected_text(texto_combo)
+                    .width(130.0)
+                    .show_ui(ui, |ui| {
+                        if !es_raiz
+                            && ui
+                                .selectable_label(
+                                    self.categoria.is_empty(),
+                                    format!("\u{21B3} Heredar ({})", etiqueta_categoria(&heredada)),
+                                )
+                                .clicked()
+                        {
+                            elegida = Some(String::new());
+                        }
+                        for (clave, texto) in CATEGORIAS_VIDEO {
+                            if ui
+                                .selectable_label(self.categoria == *clave, *texto)
+                                .clicked()
+                            {
+                                elegida = Some((*clave).to_string());
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text("Categor\u{ED}a de esta carpeta: define c\u{F3}mo se agrupan sus v\u{ED}deos. Las subcarpetas la heredan salvo que elijas otra.");
+                if let Some(nueva) = elegida {
+                    self.establecer_categoria(nueva, &heredada);
+                }
+            });
             if es_raiz {
                 ui.add_space(6.0);
                 ui.add_enabled_ui(habilitado, |ui| {
@@ -260,26 +371,7 @@ impl NodoDirectorio {
                             .desired_width(175.0),
                     );
 
-                    let (texto_modo, color_fondo) = if self.es_peliculas {
-                        ("🎬 Películas (sin agrupar)", egui::Color32::from_rgb(219, 234, 254))
-                    } else {
-                        ("📺 Series (agrupar)", egui::Color32::from_rgb(241, 245, 249))
-                    };
-
-                    let btn_modo = egui::Button::new(
-                        egui::RichText::new(texto_modo)
-                            .size(12.0)
-                            .color(egui::Color32::from_rgb(15, 23, 42)),
-                    )
-                    .fill(color_fondo);
-
-                    if ui
-                        .add(btn_modo)
-                        .on_hover_text("Alterna entre modo Series (agrupa capítulos) y modo Películas (lista cada archivo suelto, agrupando solo Multilogías)")
-                        .clicked()
-                    {
-                        self.es_peliculas = !self.es_peliculas;
-                    }
+                    
                 });
             }
         });

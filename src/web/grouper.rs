@@ -20,6 +20,15 @@ pub fn etiqueta_calidad(ancho: u64, alto: u64) -> &'static str {
     }
 }
 
+/// Calidad de un elemento: la musica y los documentos no tienen resolucion ("-")
+pub fn etiqueta_calidad_video(v: &VideoInfo) -> &'static str {
+    if v.categoria == "Musica" || v.categoria == "Documentos" {
+        "-"
+    } else {
+        etiqueta_calidad(v.ancho, v.alto)
+    }
+}
+
 fn es_carpeta_temporada(nombre: &str) -> bool {
     let lower = nombre.trim().to_lowercase();
     if lower == "extra"
@@ -74,6 +83,23 @@ fn detectar_saga_en_multilogias(ruta_archivo: &str) -> Option<(String, String)> 
     None
 }
 
+/// Multilogias: cada subcarpeta directa de la carpeta marcada es una saga
+fn detectar_saga_en_raiz(ruta_archivo: &str, raiz: &str) -> Option<(String, String)> {
+    if raiz.is_empty() {
+        return None;
+    }
+    let rel = Path::new(ruta_archivo).strip_prefix(raiz).ok()?;
+    let mut componentes = rel.components();
+    let primero = componentes.next()?;
+    componentes.next()?;
+    let nombre = primero.as_os_str().to_string_lossy().to_string();
+    let ruta_saga = Path::new(raiz)
+        .join(primero.as_os_str())
+        .to_string_lossy()
+        .to_string();
+    Some((nombre, ruta_saga))
+}
+
 fn detectar_grupo_serie(ruta_archivo: &str) -> Option<(String, String)> {
     let path = Path::new(ruta_archivo);
     let padre = path.parent()?;
@@ -114,24 +140,28 @@ pub fn agrupar_videos<'a>(videos: &'a [VideoInfo], es_peliculas: bool) -> Vec<El
     let mut sueltos: Vec<&'a VideoInfo> = Vec::new();
 
     for v in videos {
-        if es_peliculas {
-            if let Some((nombre_saga, ruta_saga)) = detectar_saga_en_multilogias(&v.ruta) {
-                grupos
-                    .entry(ruta_saga)
-                    .or_insert_with(|| (nombre_saga, Vec::new()))
-                    .1
-                    .push(v);
+        let categoria = if v.categoria.is_empty() {
+            if es_peliculas {
+                "Peliculas"
             } else {
-                sueltos.push(v);
+                "Series"
             }
-        } else if let Some((nombre_serie, ruta_carpeta)) = detectar_grupo_serie(&v.ruta) {
-            grupos
-                .entry(ruta_carpeta)
-                .or_insert_with(|| (nombre_serie, Vec::new()))
-                .1
-                .push(v);
         } else {
-            sueltos.push(v);
+            v.categoria.as_str()
+        };
+        let grupo = match categoria {
+            "Peliculas" => detectar_saga_en_multilogias(&v.ruta),
+            "Multilogias" => detectar_saga_en_raiz(&v.ruta, &v.raiz_categoria)
+                .or_else(|| detectar_saga_en_multilogias(&v.ruta)),
+            _ => detectar_grupo_serie(&v.ruta),
+        };
+        match grupo {
+            Some((nombre, ruta)) => grupos
+                .entry(ruta)
+                .or_insert_with(|| (nombre, Vec::new()))
+                .1
+                .push(v),
+            None => sueltos.push(v),
         }
     }
 

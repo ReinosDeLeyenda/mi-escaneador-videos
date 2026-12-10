@@ -85,7 +85,7 @@ impl EstadisticasGraficos {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct VideoInfo {
     pub ruta: String,
     pub nombre: String,
@@ -98,6 +98,8 @@ pub struct VideoInfo {
     pub audios: String,
     pub canales: String,
     pub es_nuevo: bool,
+    pub categoria: String,
+    pub raiz_categoria: String,
     pub codec: String,
     pub subtitulos: String,
 }
@@ -143,6 +145,10 @@ pub struct ResumenDisco {
     pub items_busqueda: Vec<ItemBuscadorGlobal>,
     #[serde(default)]
     pub es_peliculas: bool,
+    #[serde(default)]
+    pub total_musica: usize,
+    #[serde(default)]
+    pub total_documentos: usize,
 }
 
 #[derive(Clone)]
@@ -153,6 +159,7 @@ pub struct ObjetivoEscaneo {
     pub ruta: PathBuf,
     pub carpetas_excluidas: HashSet<PathBuf>,
     pub es_peliculas: bool,
+    pub categorias: Vec<(PathBuf, String)>,
 }
 
 #[derive(Clone)]
@@ -169,4 +176,23 @@ pub struct EstadoCompartido {
     pub progresos: Vec<ProgresoObjetivo>,
     pub mensaje_final: Option<String>,
     pub indice_generado: bool,
+}
+
+/// Categorias de carpeta para video: (clave interna, texto del desplegable)
+pub const CATEGORIAS_VIDEO: &[(&str, &str)] = &[
+    ("Series", "Series"),
+    ("Peliculas", "Pel\u{ED}culas"),
+    ("Multilogias", "Multilog\u{ED}as de pel\u{ED}culas"),
+    ("Documentales", "Documentales"),
+];
+
+pub fn etiqueta_categoria(clave: &str) -> &'static str {
+    match clave {
+        "Peliculas" => "Pel\u{ED}culas",
+        "Multilogias" => "Multilog\u{ED}as",
+        "Documentales" => "Documentales",
+        "Musica" => "M\u{FA}sica",
+        "Documentos" => "Documentos",
+        _ => "Series",
+    }
 }

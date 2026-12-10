@@ -11,6 +11,17 @@ const CSS: &str = include_str!("styles.css");
 const INDEX_JS: &str = include_str!("index_scripts.js");
 const MAX_BYTES_JS_CHUNK: usize = 800_000;
 
+fn texto_otros_tipos(r: &ResumenDisco) -> String {
+    let mut s = String::new();
+    if r.total_musica > 0 {
+        s.push_str(&format!(" \u{B7} {} audios", r.total_musica));
+    }
+    if r.total_documentos > 0 {
+        s.push_str(&format!(" \u{B7} {} docs", r.total_documentos));
+    }
+    s
+}
+
 pub fn generar_indice(
     resumenes: &[ResumenDisco],
     archivo_indice: &str,
@@ -204,13 +215,14 @@ pub fn generar_indice(
         let enlace_reporte = format!("reporte_{}.{}", r.id_disco, ext_rep);
 
         html.push_str(&format!(
-            "<a href=\"{}\" class=\"{}\"><div class=\"disco-titulo\">{}{}</div><div class=\"disco-etiqueta\">{}</div><div class=\"disco-datos\"><span><strong>{}</strong> vídeos</span><span><strong>{}</strong></span></div></a>\n",
+            "<a href=\"{}\" class=\"{}\"><div class=\"disco-titulo\">{}{}</div><div class=\"disco-etiqueta\">{}</div><div class=\"disco-datos\"><span><strong>{}</strong> v\u{ED}deos{}</span><span><strong>{}</strong></span></div></a>\n",
             encode_text(&enlace_reporte),
             clase_card,
             encode_text(&r.letra_limpia),
             badge_estado,
             encode_text(&etiqueta_texto),
             r.total_videos,
+            texto_otros_tipos(r),
             formatear_tamano(r.tamano_total_mb)
         ));
     }

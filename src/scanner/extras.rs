@@ -177,6 +177,9 @@ pub fn completar_extras(
 
     let pendientes: Vec<usize> = (0..vistas.len())
         .filter(|&i| {
+            if vistas[i].categoria == "Musica" || vistas[i].categoria == "Documentos" {
+                return false;
+            }
             !cache
                 .extras
                 .get(&vistas[i].ruta)
@@ -234,6 +237,9 @@ pub fn completar_extras(
     }
 
     for v in videos.iter_mut() {
+        if v.categoria == "Musica" || v.categoria == "Documentos" {
+            continue;
+        }
         let (crudo, subs_int) = cache
             .extras
             .get(&v.ruta)

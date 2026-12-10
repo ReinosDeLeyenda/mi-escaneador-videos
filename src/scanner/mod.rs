@@ -49,6 +49,53 @@ fn debe_entrar_en_carpeta(entry: &DirEntry, excluidas_usuario: &HashSet<PathBuf>
     true
 }
 
+/// Tipos de archivo a catalogar (bits): 1 = videos, 2 = musica, 4 = documentos / comics. Lo fija la interfaz.
+pub static TIPOS_ESCANEO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
+
+pub fn es_musica(path: &Path) -> bool {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .map(|e| {
+            matches!(
+                e.as_str(),
+                "mp3" | "flac" | "m4a" | "m4b" | "aac" | "ogg" | "oga" | "opus" | "wav" | "wma"
+                    | "ape" | "alac" | "aiff" | "aif" | "wv" | "mpc" | "dsf" | "dff" | "mka"
+            )
+        })
+        .unwrap_or(false)
+}
+
+pub fn es_documento(path: &Path) -> bool {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .map(|e| {
+            matches!(
+                e.as_str(),
+                "pdf" | "epub" | "mobi" | "azw" | "azw3" | "djvu" | "djv" | "cbz" | "cbr" | "cb7"
+                    | "cbt" | "doc" | "docx" | "odt" | "rtf"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn es_archivo_a_catalogar(path: &Path) -> bool {
+    let tipos = TIPOS_ESCANEO.load(Ordering::Relaxed);
+    (tipos & 1 != 0 && es_video_valido(path))
+        || (tipos & 2 != 0 && es_musica(path))
+        || (tipos & 4 != 0 && es_documento(path))
+}
+
+/// Categoria de una ruta segun las carpetas marcadas (ordenadas de la mas profunda a la mas general)
+fn categoria_de_ruta(ruta: &str, categorias: &[(PathBuf, String)]) -> (String, String) {
+    let p = Path::new(ruta);
+    for (base, cat) in categorias {
+        if p.starts_with(base) {
+            return (cat.clone(), base.to_string_lossy().to_string());
+        }
+    }
+    (String::new(), String::new())
+}
+
 pub fn es_video_valido(path: &Path) -> bool {
     let Some(ext) = path.extension() else {
         return false;
@@ -155,7 +202,7 @@ fn ejecutar_escaneo_interno(
                 extras::registrar_subtitulo(&mut subs_por_dir, path);
                 continue;
             }
-            if path.is_file() && es_video_valido(path) {
+            if path.is_file() && es_archivo_a_catalogar(path) {
                 rutas_videos.push(path.to_path_buf());
                 if rutas_videos.len() % 50 == 0 {
                     let mut st = estado.lock().unwrap();
@@ -205,6 +252,28 @@ fn ejecutar_escaneo_interno(
                 let ruta = path.to_string_lossy().to_string();
                 let (tamano_bytes, modificado_seg) = CacheVideos::obtener_metadatos_archivo(path);
                 let tamano_mb = tamano_bytes as f64 / (1024.0 * 1024.0);
+
+                if !es_video_valido(path) {
+                    let procesados = contador.fetch_add(1, Ordering::Relaxed) + 1;
+                    if procesados % 200 == 0 || procesados == total {
+                        let mut st = estado.lock().unwrap();
+                        st.progresos[idx].actual = procesados;
+                        st.progresos[idx].estado = format!("Listando: {}", nombre);
+                        ctx.request_repaint();
+                    }
+                    return VideoInfo {
+                        ruta,
+                        nombre,
+                        extension,
+                        resolucion: "-".to_string(),
+                        tamano_mb,
+                        audios: "-".to_string(),
+                        canales: "-".to_string(),
+                        categoria: (if es_musica(path) { "Musica" } else { "Documentos" })
+                            .to_string(),
+                        ..Default::default()
+                    };
+                }
 
                 let datos_video = if let Some(entry) = cache.entradas.get(&ruta) {
                     if entry.tamano_bytes == tamano_bytes
@@ -335,6 +404,7 @@ fn ejecutar_escaneo_interno(
                     es_nuevo,
                     codec: String::new(),
                     subtitulos: String::new(),
+                    ..Default::default()
                 }
             })
             .collect();
@@ -360,6 +430,23 @@ fn ejecutar_escaneo_interno(
         }
 
         let num_cacheados = desde_cache.load(Ordering::Relaxed);
+        for v in videos_encontrados.iter_mut() {
+            if v.categoria == "Musica" || v.categoria == "Documentos" {
+                continue;
+            }
+            let (cat, raiz) = categoria_de_ruta(&v.ruta, &obj.categorias);
+            v.categoria = cat;
+            v.raiz_categoria = raiz;
+        }
+        let total_musica = videos_encontrados
+            .iter()
+            .filter(|v| v.categoria == "Musica")
+            .count();
+        let total_documentos = videos_encontrados
+            .iter()
+            .filter(|v| v.categoria == "Documentos")
+            .count();
+        let total_solo_videos = videos_encontrados.len() - total_musica - total_documentos;
         let tamano_total_mb: f64 = videos_encontrados.iter().map(|v| v.tamano_mb).sum();
         let stats = calcular_estadisticas(&videos_encontrados);
         let ext_salida = if modo_php { "php" } else { "html" };
@@ -386,7 +473,9 @@ fn ejecutar_escaneo_interno(
             letra_limpia: obj.titulo.clone(),
             etiqueta: obj.etiqueta.clone(),
             archivo_html: archivo_html.clone(),
-            total_videos: videos_encontrados.len(),
+            total_videos: total_solo_videos,
+            total_musica,
+            total_documentos,
             tamano_total_mb,
             stats,
             novedades,

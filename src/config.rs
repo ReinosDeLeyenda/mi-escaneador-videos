@@ -37,6 +37,14 @@ pub struct ConfiguracionApp {
     #[serde(default)]
     pub ftp_carpeta: String,
     #[serde(default)]
+    pub categorias_carpetas: HashMap<PathBuf, String>,
+    #[serde(default = "tipo_activo_por_defecto")]
+    pub escanear_videos: bool,
+    #[serde(default)]
+    pub escanear_musica: bool,
+    #[serde(default)]
+    pub escanear_documentos: bool,
+    #[serde(default)]
     pub carpetas_red: Vec<String>,
     #[serde(default = "hilos_defecto")]
     pub hilos: usize,
@@ -162,6 +170,10 @@ fn descifrar_dpapi(guardado: &str) -> Option<String> {
 
 fn hilos_defecto() -> usize {
     4
+}
+
+fn tipo_activo_por_defecto() -> bool {
+    true
 }
 
 impl ConfiguracionApp {

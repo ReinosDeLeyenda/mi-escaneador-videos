@@ -1,12 +1,15 @@
 use crate::models::{EstadisticasGraficos, ItemBuscadorGlobal, VideoInfo};
 use crate::web::disco_page::formatear_tamano;
-use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
+use crate::web::grouper::{agrupar_videos, etiqueta_calidad_video, ElementoTabla};
 use std::collections::BTreeSet;
 
 pub fn calcular_estadisticas(videos: &[VideoInfo]) -> EstadisticasGraficos {
     let mut stats = EstadisticasGraficos::default();
     for v in videos {
-        match etiqueta_calidad(v.ancho, v.alto) {
+        if v.categoria == "Musica" || v.categoria == "Documentos" {
+            continue;
+        }
+        match etiqueta_calidad_video(v) {
             "UHD (4K)" => stats.uhd += 1,
             "FHD (1080p)" => stats.fhd += 1,
             "HD (720p)" => stats.hd += 1,
@@ -82,7 +85,7 @@ pub fn construir_items_busqueda(
                     calidad: format!(
                         "{} ({})",
                         v.resolucion,
-                        etiqueta_calidad(v.ancho, v.alto)
+                        etiqueta_calidad_video(v)
                     ),
                     audios: v.audios.clone(),
                     canales: v.canales.clone(),
@@ -111,9 +114,9 @@ pub fn construir_items_busqueda(
                     let ep_cal = format!(
                         "{} ({})",
                         ep.resolucion,
-                        etiqueta_calidad(ep.ancho, ep.alto)
+                        etiqueta_calidad_video(ep)
                     );
-                    cals.insert(etiqueta_calidad(ep.ancho, ep.alto));
+                    cals.insert(etiqueta_calidad_video(ep));
                     fmts.insert(ep.extension.to_uppercase());
                     for a in ep.audios.split(" / ") {
                         auds.insert(a.to_string());
@@ -148,7 +151,14 @@ pub fn construir_items_busqueda(
                     });
                 }
 
-                let unidad = if es_peliculas { "pelis" } else { "episodios" };
+                let unidad = match episodios.first().map(|e| e.categoria.as_str()).unwrap_or("") {
+            "Peliculas" | "Multilogias" => "pelis",
+            "Documentales" => "documentales",
+            "Musica" => "pistas",
+            "Documentos" => "archivos",
+            "" if es_peliculas => "pelis",
+            _ => "episodios",
+        };
                 let canales_str = if chs.is_empty() {
                     "-".to_string()
                 } else {

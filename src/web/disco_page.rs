@@ -1,5 +1,5 @@
 use crate::models::{ResumenDisco, VideoInfo};
-use crate::web::grouper::{agrupar_videos, etiqueta_calidad, ElementoTabla};
+use crate::web::grouper::{agrupar_videos, etiqueta_calidad_video, ElementoTabla};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
 use std::collections::BTreeSet;
@@ -71,6 +71,19 @@ pub fn generar_html_disco(
             elementos.len()
         )
     };
+    let mut sub_stats = sub_stats;
+    if resumen.total_musica > 0 {
+        sub_stats.push_str(&format!(
+            " | M\u{FA}sica: <strong>{}</strong>",
+            resumen.total_musica
+        ));
+    }
+    if resumen.total_documentos > 0 {
+        sub_stats.push_str(&format!(
+            " | Documentos / C\u{F3}mics: <strong>{}</strong>",
+            resumen.total_documentos
+        ));
+    }
 
     cabecera_html.push_str(&format!(
         "<div class=\"top-bar\"><div><h1>{}{}</h1><div class=\"stats\">{} | Espacio total: <strong>{}</strong></div></div><div style=\"display:flex;gap:0.6rem;align-items:center;\"><button id=\"btnTema\" class=\"btn-tema\" onclick=\"toggleTema()\">🌙 Modo Oscuro</button><a href=\"{}\" class=\"btn-volver\">← Volver al Índice</a></div></div>",
@@ -105,11 +118,7 @@ pub fn generar_html_disco(
         botones_series
     ));
 
-    let col_titulo = if resumen.es_peliculas {
-        "Título / Saga"
-    } else {
-        "Serie / Título"
-    };
+    let col_titulo = "T\u{ED}tulo / Serie / Saga";
 
     cabecera_html.push_str(&format!(
         "<table id=\"tabla\"><thead><tr><th onclick=\"ordenarTabla(0, 'texto')\">{}</th><th onclick=\"ordenarTabla(1, 'texto')\">Formato</th><th onclick=\"ordenarTabla(2, 'numero')\">Calidad / Resolución</th><th onclick=\"ordenarTabla(3, 'texto')\">Audio</th><th onclick=\"ordenarTabla(4, 'numero')\">Tamaño Total</th><th onclick=\"ordenarTabla(5, 'texto')\">Ruta</th></tr></thead><tbody>",
@@ -125,7 +134,7 @@ pub fn generar_html_disco(
                 } else {
                     ""
                 };
-                let cal = etiqueta_calidad(v.ancho, v.alto);
+                let cal = etiqueta_calidad_video(v);
 
                 filas_tabla.push_str(&format!(
                     "<tr class=\"fila-principal\" data-grupo=\"suelto_{}\" data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\" data-codec=\"{}\" data-subs=\"{}\"><td><strong>{}</strong>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\">{} <span style=\"color:#64748b;font-size:0.85em;\">({})</span></td><td><span class=\"badge\">{}</span> <small style=\"color:#64748b;\">({})</small></td><td data-valor=\"{:.4}\">{}</td><td class=\"ruta\">{}</td></tr>\n",
@@ -163,7 +172,7 @@ pub fn generar_html_disco(
                 let mut tiene_nuevos = false;
 
                 for ep in episodios {
-                    calidades_set.insert(etiqueta_calidad(ep.ancho, ep.alto));
+                    calidades_set.insert(etiqueta_calidad_video(ep));
                     formatos_set.insert(ep.extension.to_uppercase());
                     for a in ep.audios.split(" / ") {
                         audios_set.insert(a.to_string());
@@ -210,7 +219,14 @@ pub fn generar_html_disco(
                     ""
                 };
 
-                let unidad_item = if resumen.es_peliculas { "pelis" } else { "eps." };
+                let unidad_item = match episodios.first().map(|e| e.categoria.as_str()).unwrap_or("") {
+                    "Peliculas" | "Multilogias" => "pelis",
+                    "Documentales" => "docs",
+                    "Musica" => "pistas",
+                    "Documentos" => "archivos",
+                    "" if resumen.es_peliculas => "pelis",
+                    _ => "eps.",
+                };
 
                 filas_tabla.push_str(&format!(
                     "<tr class=\"fila-principal fila-serie\" data-grupo=\"{}\" data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\" data-codec=\"{}\" data-subs=\"{}\"><td><button class=\"btn-expand\" id=\"btn_{}\" onclick=\"toggleSerie('{}')\">+</button><strong>📁 {}</strong><span class=\"badge-eps\">{} {}</span>{}</td><td><span class=\"badge\">{}</span></td><td data-valor=\"{}\"><strong>{}</strong></td><td><span class=\"badge\">{}</span> <small style=\"color:#64748b;\">({})</small></td><td data-valor=\"{:.4}\"><strong>{}</strong></td><td class=\"ruta\">{}</td></tr>\n",
@@ -247,7 +263,7 @@ pub fn generar_html_disco(
                     } else {
                         ""
                     };
-                    let ep_cal = etiqueta_calidad(ep.ancho, ep.alto);
+                    let ep_cal = etiqueta_calidad_video(ep);
                     filas_tabla.push_str(&format!(
                         "<tr data-calidad=\"{}\" data-audio=\"{}\" data-canales=\"{}\" data-codec=\"{}\" data-subs=\"{}\"><td>{}{}</td><td>{}</td><td>{} ({})</td><td>{} <small style=\"color:#64748b;\">({})</small></td><td>{:.2} MB</td><td class=\"ruta\">{}</td></tr>\n",
                         encode_text(ep_cal),

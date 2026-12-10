@@ -30,6 +30,9 @@ pub struct VideoScannerApp {
     minimo_videos: usize,
     modo_php: bool,
     mostrar_panel_ftp: bool,
+    escanear_videos: bool,
+    escanear_musica: bool,
+    escanear_documentos: bool,
     carpetas_red: Vec<String>,
     entrada_carpeta_red: String,
     mensaje_carpeta_red: String,
@@ -239,6 +242,9 @@ impl VideoScannerApp {
             minimo_videos: minimo,
             modo_php,
             mostrar_panel_ftp: false,
+            escanear_videos: config_guardada.as_ref().map(|c| c.escanear_videos).unwrap_or(true),
+            escanear_musica: config_guardada.as_ref().map(|c| c.escanear_musica).unwrap_or(false),
+            escanear_documentos: config_guardada.as_ref().map(|c| c.escanear_documentos).unwrap_or(false),
             carpetas_red: config_guardada
                 .as_ref()
                 .map(|c| c.carpetas_red.clone())
@@ -458,6 +464,13 @@ impl VideoScannerApp {
         )
     }
 
+    fn categorias_ordenadas(nodo: &NodoDirectorio) -> Vec<(std::path::PathBuf, String)> {
+        let mut mapa: HashMap<std::path::PathBuf, String> = HashMap::new();
+        nodo.recopilar_categorias(&mut mapa);
+        let mut lista: Vec<(std::path::PathBuf, String)> = mapa.into_iter().collect();
+        lista.sort_by(|a, b| b.0.components().count().cmp(&a.0.components().count()));
+        lista
+    }
     fn cargar_discos(config: Option<&ConfiguracionApp>) -> Vec<NodoDirectorio> {
         let mut nodos = Vec::new();
         let disks = Disks::new_with_refreshed_list();
@@ -515,7 +528,7 @@ impl VideoScannerApp {
                 (!es_c, HashSet::new(), String::new(), auto_pelis)
             };
 
-            nodos.push(NodoDirectorio::nuevo_disco(
+            let mut nodo_nuevo = NodoDirectorio::nuevo_disco(
                 clave_unica,
                 id_disco,
                 titulo,
@@ -525,12 +538,25 @@ impl VideoScannerApp {
                 punto,
                 marcada,
                 excluidas,
-            ));
+            );
+            let categorias_cfg = config
+                .map(|c| c.categorias_carpetas.clone())
+                .unwrap_or_default();
+            let categoria_defecto = if nodo_nuevo.es_peliculas {
+                "Peliculas"
+            } else {
+                "Series"
+            };
+            nodo_nuevo.aplicar_categorias_raiz(&categorias_cfg, categoria_defecto);
+            nodos.push(nodo_nuevo);
         }
 
         if let Some(cfg) = config {
             for ruta_red in &cfg.carpetas_red {
-                nodos.push(Self::nodo_carpeta_red(ruta_red, Some(cfg)));
+                let mut nodo_red = Self::nodo_carpeta_red(ruta_red, Some(cfg));
+                let cat_defecto_red = if nodo_red.es_peliculas { "Peliculas" } else { "Series" };
+                nodo_red.aplicar_categorias_raiz(&cfg.categorias_carpetas, cat_defecto_red);
+                nodos.push(nodo_red);
             }
         }
 
@@ -568,6 +594,15 @@ impl VideoScannerApp {
             }
         }
 
+        let mut categorias_carpetas: HashMap<std::path::PathBuf, String> =
+            ConfiguracionApp::cargar()
+                .map(|c| c.categorias_carpetas)
+                .unwrap_or_default();
+        for nodo in &self.nodos_discos {
+            categorias_carpetas.retain(|p, _| !p.starts_with(&nodo.ruta));
+            nodo.recopilar_categorias(&mut categorias_carpetas);
+        }
+
         let cfg = ConfiguracionApp {
             minimo_videos: self.minimo_videos,
             discos_activos,
@@ -575,6 +610,10 @@ impl VideoScannerApp {
             etiquetas_personalizadas,
             discos_peliculas,
             modo_hosting_php: self.modo_php,
+            categorias_carpetas,
+            escanear_videos: self.escanear_videos,
+            escanear_musica: self.escanear_musica,
+            escanear_documentos: self.escanear_documentos,
             carpetas_red: self.carpetas_red.clone(),
             cerrar_a_bandeja: self.cerrar_a_bandeja,
             auto_escaneo: self.auto_escaneo,
@@ -620,6 +659,7 @@ impl VideoScannerApp {
                 ruta: nodo.ruta.clone(),
                 carpetas_excluidas: excluidas,
                 es_peliculas: nodo.es_peliculas,
+                categorias: Self::categorias_ordenadas(nodo),
             });
         }
         objetivos
@@ -635,6 +675,12 @@ impl eframe::App for VideoScannerApp {
         let en_ejecucion = self.estado.lock().unwrap().en_ejecucion;
         let subiendo_ftp = self.estado_ftp.lock().unwrap().subiendo;
         let ocupado = en_ejecucion || subiendo_ftp;
+        crate::scanner::TIPOS_ESCANEO.store(
+            u8::from(self.escanear_videos)
+                | (u8::from(self.escanear_musica) << 1)
+                | (u8::from(self.escanear_documentos) << 2),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let resultado_red = self.resultado_red.lock().ok().and_then(|mut r| r.take());
         if let Some((ruta, existe)) = resultado_red {
             self.comprobando_red = false;
@@ -823,6 +869,31 @@ impl eframe::App for VideoScannerApp {
                     ui.label(egui::RichText::new("\u{2699} Ajustes").strong());
                     ui.add_space(4.0);
 
+                    ui.label(egui::RichText::new("Contenido a escanear").strong());
+                    ui.checkbox(&mut self.escanear_videos, "V\u{ED}deos");
+                    ui.checkbox(
+                        &mut self.escanear_musica,
+                        "M\u{FA}sica (mp3, flac, m4a, wav, ogg...)",
+                    );
+                    ui.checkbox(
+                        &mut self.escanear_documentos,
+                        "Documentos / c\u{F3}mics (pdf, epub, cbz, cbr, docx...)",
+                    );
+                    if !self.escanear_videos && !self.escanear_musica && !self.escanear_documentos {
+                        ui.label(
+                            egui::RichText::new("Marca al menos un tipo de contenido.")
+                                .size(12.0)
+                                .color(egui::Color32::from_rgb(217, 119, 6)),
+                        );
+                    }
+                    ui.label(
+                        egui::RichText::new(
+                            "La m\u{FA}sica y los documentos solo se listan (sin analizar con ffprobe), agrupados por carpeta. Se aplica al siguiente escaneo.",
+                        )
+                        .size(12.0)
+                        .color(egui::Color32::GRAY),
+                    );
+                    ui.add_space(6.0);
                     ui.label(egui::RichText::new("Salida").strong());
                     ui.checkbox(
                         &mut self.modo_php,
