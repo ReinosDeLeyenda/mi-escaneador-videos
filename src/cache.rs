@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use crate::models::VideoInfo;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
@@ -27,6 +28,8 @@ pub struct CacheVideos {
     pub entradas: HashMap<String, EntradaCache>,
     #[serde(default)]
     pub extras: HashMap<String, ExtrasCache>,
+    #[serde(default)]
+    pub conocidos: HashMap<String, HashSet<u64>>,
 }
 
 impl CacheVideos {
@@ -43,6 +46,38 @@ impl CacheVideos {
         if let Ok(json) = serde_json::to_string(self) {
             let _ = fs::write(ARCHIVO_CACHE, json);
         }
+    }
+
+    /// Devuelve la musica y los documentos que no se habian visto antes en este disco.
+    /// La primera vez que se cataloga un tipo en un disco solo se registra (sin novedades).
+    /// El bool indica si ha cambiado el registro (hay que guardar la cache).
+    pub fn detectar_nuevos_otros(
+        &mut self,
+        id_disco: &str,
+        items: &[VideoInfo],
+    ) -> (Vec<VideoInfo>, bool) {
+        let mut nuevos: Vec<VideoInfo> = Vec::new();
+        let mut cambio = false;
+
+        for tipo in ["Musica", "Documentos"] {
+            let presentes: Vec<&VideoInfo> =
+                items.iter().filter(|v| v.categoria == tipo).collect();
+            if presentes.is_empty() {
+                continue;
+            }
+            let clave = format!("{}|{}", id_disco, tipo);
+            let primera_vez = !self.conocidos.contains_key(&clave);
+            let conjunto = self.conocidos.entry(clave).or_default();
+            for v in presentes {
+                if conjunto.insert(hash_ruta(&v.ruta)) {
+                    cambio = true;
+                    if !primera_vez {
+                        nuevos.push(v.clone());
+                    }
+                }
+            }
+        }
+        (nuevos, cambio)
     }
 
     pub fn obtener_metadatos_archivo(path: &Path) -> (u64, u64) {
@@ -77,4 +112,13 @@ pub struct ExtrasCache {
     pub codec: String,
     #[serde(default)]
     pub subs_internos: bool,
+}
+
+fn hash_ruta(ruta: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in ruta.to_lowercase().bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
 }

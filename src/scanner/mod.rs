@@ -466,6 +466,15 @@ fn ejecutar_escaneo_interno(
         total_nuevos += num_novedades;
 
         novedades_para_historial.extend(crate::web::novedades_page::convertir(&obj.titulo, &novedades));
+        let (nuevos_otros, cambio_conocidos) =
+            cache.detectar_nuevos_otros(&obj.id_limpio, &videos_encontrados);
+        if cambio_conocidos {
+            hubo_nuevos_en_cache = true;
+        }
+        novedades_para_historial.extend(crate::web::novedades_page::convertir_otros(
+            &obj.titulo,
+            &nuevos_otros,
+        ));
         let items_busqueda = construir_items_busqueda(&videos_encontrados, obj.es_peliculas);
 
         let resumen = ResumenDisco {
