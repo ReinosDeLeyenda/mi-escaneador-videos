@@ -365,7 +365,7 @@ limpiarFiltrosDisco = function () {
 // === FILTRO RAPIDO v2 (indice precalculado + una sola pasada + debounce; canales, codec y subtitulos) ===
 let _idxFiltro = null;
 let _tFiltro = null;
-let _principalesOtros = { canales: [], codec: [] };
+let _principalesOtros = { canales: [], codec: [], calidad: [] };
 
 function _lista(v) {
     return (v || "").toLowerCase().split(" / ").map(s => s.trim()).filter(s => s !== "");
@@ -380,6 +380,17 @@ function _okLista(arr, q, principales) {
     if (q === "") return true;
     if (q === "__otros__") return arr.some(t => t !== "-" && !principales.includes(t));
     return arr.includes(q);
+}
+
+const ETIQUETAS_CALIDAD = ["uhd (4k)", "fhd (1080p)", "hd (720p)", "sd (576p)", "sd (480p)", "sd (<480p)", "sd / otras"];
+
+function _okCalidad(cal, q) {
+    if (q === "") return true;
+    if (q === "__otros__") {
+        const principales = _principalesOtros.calidad;
+        return ETIQUETAS_CALIDAD.some(function (e) { return cal.includes(e) && !principales.includes(e); });
+    }
+    return cal.includes(q);
 }
 
 function _preparar(el) {
@@ -435,7 +446,7 @@ function filtrarRapido() {
 
     const cumple = (o) =>
         (qTexto === "" || o.texto.includes(qTexto)) &&
-        (qCal === "" || o.cal.includes(qCal)) &&
+        _okCalidad(o.cal, qCal) &&
         (qAud === "" || o.aud.includes(qAud)) &&
         _okLista(o.can, qCh, prCan) &&
         _okLista(o.cod, qCod, prCod) &&
@@ -585,7 +596,7 @@ filtrarDesdeQuesito = function (tipo, valor) {
     };
 
     if (tipo === "calidad") {
-        alternar("filtroCalidad", valor);
+        activarQuesitoLista("calidad", "filtroCalidad", valor);
     } else if (tipo === "idioma") {
         const selAud = document.getElementById("filtroAudio");
         if (selAud) {
