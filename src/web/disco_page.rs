@@ -10,6 +10,17 @@ use std::io;
 const CSS: &str = include_str!("styles.css");
 const JS: &str = include_str!("scripts.js");
 
+/// Miniatura de portada para la primera celda de una fila (vacia si no hay)
+pub fn miniatura_html(portada: &str) -> String {
+    if portada.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<img class=\"portada\" loading=\"lazy\" src=\"{}\" alt=\"\"> ",
+        encode_text(portada)
+    )
+}
+
 pub fn formatear_tamano(mb: f64) -> String {
     if mb >= 1024.0 {
         format!("{:.2} GB", mb / 1024.0)
@@ -144,7 +155,7 @@ pub fn generar_html_disco(
                     encode_text(&v.canales),
                     encode_text(&v.codec),
                     encode_text(&v.subtitulos),
-                    encode_text(&v.nombre),
+                    format!("{}{}", miniatura_html(&v.portada), encode_text(&v.nombre)),
                     badge_nuevo,
                     encode_text(&v.extension.to_uppercase()),
                     v.pixeles_totales,
@@ -213,6 +224,11 @@ pub fn generar_html_disco(
                 }
                 let codecs_texto = codecs_set.into_iter().collect::<Vec<_>>().join(" / ");
                 let subs_texto = subs_set.into_iter().collect::<Vec<_>>().join(" / ");
+                let portada_grupo = episodios
+                    .iter()
+                    .map(|e| e.portada.as_str())
+                    .find(|p| !p.is_empty())
+                    .unwrap_or("");
                 let badge_nuevo = if tiene_nuevos {
                     "<span class=\"badge-nuevo\">NUEVOS</span>"
                 } else {
@@ -238,7 +254,7 @@ pub fn generar_html_disco(
                     encode_text(&subs_texto),
                     id_det,
                     id_det,
-                    encode_text(nombre_serie),
+                    format!("{}{}", miniatura_html(portada_grupo), encode_text(nombre_serie)),
                     episodios.len(),
                     unidad_item,
                     badge_nuevo,
@@ -271,7 +287,7 @@ pub fn generar_html_disco(
                         encode_text(&ep.canales),
                         encode_text(&ep.codec),
                         encode_text(&ep.subtitulos),
-                        encode_text(&ep.nombre),
+                        format!("{}{}", if ep.categoria == "Documentos" { miniatura_html(&ep.portada) } else { String::new() }, encode_text(&ep.nombre)),
                         ep_nuevo,
                         encode_text(&ep.extension.to_uppercase()),
                         encode_text(&ep.resolucion),

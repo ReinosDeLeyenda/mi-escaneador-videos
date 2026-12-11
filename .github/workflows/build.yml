@@ -47,6 +47,23 @@ jobs:
           $ffprobePath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
           Copy-Item $ffprobePath.FullName -Destination "ffprobe_dist\"
 
+      - name: Cachear pdfium
+        id: cache-pdfium
+        uses: actions/cache@v4
+        with:
+          path: pdfium_dist
+          key: pdfium-windows-v1
+
+      - name: Descargar pdfium (portadas de PDF)
+        if: steps.cache-pdfium.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path pdfium_dist
+          Invoke-WebRequest -Uri "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-x64.tgz" -OutFile "pdfium.tgz"
+          New-Item -ItemType Directory -Force -Path pdfium_temp
+          tar -xzf pdfium.tgz -C pdfium_temp
+          Copy-Item "pdfium_temp\bin\pdfium.dll" -Destination "pdfium_dist\"
+
       - name: Publicar archivos en GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
@@ -63,3 +80,4 @@ jobs:
           files: |
             target/release/video_scanner.exe
             ffprobe_dist/ffprobe.exe
+            pdfium_dist/pdfium.dll

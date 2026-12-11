@@ -100,6 +100,7 @@ pub struct VideoInfo {
     pub es_nuevo: bool,
     pub categoria: String,
     pub raiz_categoria: String,
+    pub portada: String,
     pub codec: String,
     pub subtitulos: String,
 }

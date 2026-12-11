@@ -1,5 +1,7 @@
 pub mod probe;
+pub mod privacidad;
 pub mod extras;
+pub mod portadas;
 pub mod stats;
 
 use crate::cache::{CacheVideos, EntradaCache};
@@ -177,6 +179,8 @@ fn ejecutar_escaneo_interno(
     let cache_estaba_vacia = cache.entradas.is_empty();
     let mut hubo_nuevos_en_cache = false;
     let mut algun_escaneo_exitoso = false;
+    let mut avisos_privacidad: Vec<(String, Vec<privacidad::AvisoPrivacidad>)> =
+        Vec::new();
     let mut novedades_para_historial: Vec<crate::web::novedades_page::NovedadRegistrada> =
         Vec::new();
     let mut total_nuevos = 0_usize;
@@ -429,6 +433,13 @@ fn ejecutar_escaneo_interno(
             cache.guardar();
         }
 
+        portadas::completar_portadas(&mut videos_encontrados, &estado, idx, &ctx);
+
+        let avisos_disco = privacidad::detectar(&videos_encontrados);
+        if !avisos_disco.is_empty() {
+            avisos_privacidad.push((obj.titulo.clone(), avisos_disco));
+        }
+
         let num_cacheados = desde_cache.load(Ordering::Relaxed);
         for v in videos_encontrados.iter_mut() {
             if v.categoria == "Musica" || v.categoria == "Documentos" {
@@ -522,6 +533,8 @@ fn ejecutar_escaneo_interno(
     }
 
     crate::web::novedades_page::registrar_y_generar(novedades_para_historial, archivo_indice);
+    let total_avisos = privacidad::guardar_avisos(&avisos_privacidad);
+
     let mut todos_los_discos: Vec<ResumenDisco> = historial.values().cloned().collect();
     todos_los_discos.sort_by(|a, b| {
         b.conectado
@@ -559,6 +572,14 @@ fn ejecutar_escaneo_interno(
                 st.mensaje_final = Some(format!("Error al generar el índice maestro: {}", e));
                 st.indice_generado = false;
             }
+        }
+    }
+    if total_avisos > 0 {
+        if let Some(mensaje) = st.mensaje_final.as_mut() {
+            mensaje.push_str(&format!(
+                " \u{26A0} {} documentos posiblemente privados (ver avisos_privacidad.txt).",
+                total_avisos
+            ));
         }
     }
     ctx.request_repaint();

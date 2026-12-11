@@ -22,6 +22,25 @@ pub struct EstadoFtp {
     pub total: usize,
 }
 
+/// Nombre con el que se sube un archivo: las miniaturas van dentro de la subcarpeta "portadas"
+fn nombre_remoto(archivo: &Path) -> String {
+    let nombre = archivo
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let en_portadas = archivo
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|p| p == "portadas")
+        .unwrap_or(false);
+    if en_portadas {
+        format!("portadas/{}", nombre)
+    } else {
+        nombre
+    }
+}
+
 fn listar_archivos_web(modo_php: bool) -> Vec<PathBuf> {
     let mut archivos = Vec::new();
     let Ok(entradas) = fs::read_dir(crate::web::DIR_WEB) else {
@@ -55,6 +74,21 @@ fn listar_archivos_web(modo_php: bool) -> Vec<PathBuf> {
         }
     }
 
+    {
+        let dir_portadas = Path::new(crate::web::DIR_WEB).join("portadas");
+        if let Ok(entradas) = fs::read_dir(dir_portadas) {
+            for entry in entradas.flatten() {
+                let p = entry.path();
+                let es_jpg = p
+                    .extension()
+                    .map(|e| e.eq_ignore_ascii_case("jpg"))
+                    .unwrap_or(false);
+                if p.is_file() && es_jpg {
+                    archivos.push(p);
+                }
+            }
+        }
+    }
     archivos.sort();
     archivos
 }
@@ -296,6 +330,15 @@ fn subir_por_sftp(
         fallo(e);
         return;
     }
+    if archivos
+        .iter()
+        .any(|a| nombre_remoto(a).starts_with("portadas/"))
+    {
+        if let Err(e) = crear_directorios_remotos(&sftp, &unir_ruta(&carpeta, "portadas")) {
+            fallo(e);
+            return;
+        }
+    }
 
     let destino_id = format!("sftp://{}:{}/{}", host, puerto, carpeta);
     let mut manifiesto = cargar_manifiesto();
@@ -304,10 +347,8 @@ fn subir_por_sftp(
     let mut omitidos = 0_usize;
 
     for (idx, archivo) in archivos.iter().enumerate() {
-        let nombre = archivo
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
+        let nombre_propio = nombre_remoto(archivo);
+        let nombre = nombre_propio.as_str();
 
         {
             let mut st = estado_ftp.lock().unwrap();
@@ -427,10 +468,8 @@ pub fn ejecutar_subida_ftp(
     let mut omitidos = 0_usize;
 
     for (idx, archivo) in archivos.iter().enumerate() {
-        let nombre_archivo = archivo
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
+        let nombre_archivo_propio = nombre_remoto(archivo);
+        let nombre_archivo = nombre_archivo_propio.as_str();
 
         let huella = huella_archivo(archivo).unwrap_or_default();
         let clave_m = clave_manifiesto(&ruta_remota_base, nombre_archivo);
