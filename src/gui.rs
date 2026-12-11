@@ -941,14 +941,14 @@ impl VideoScannerApp {
         );
         if !self.escanear_videos && !self.escanear_musica && !self.escanear_documentos {
             ui.label(
-                egui::RichText::new("Marca al menos un tipo de contenido.")
+                egui::RichText::new("Sin tipos marcados: solo se escanear\u{E1}n las carpetas marcadas como M\u{FA}sica o Documentos.")
                     .size(12.0)
                     .color(egui::Color32::from_rgb(217, 119, 6)),
             );
         }
         nota(
             ui,
-            "La m\u{FA}sica y los documentos solo se listan (sin analizar con ffprobe), agrupados por carpeta. Se aplica al siguiente escaneo.",
+            "La m\u{FA}sica y los documentos solo se listan (sin analizar con ffprobe), agrupados por carpeta. Las carpetas marcadas como M\u{FA}sica o Documentos / c\u{F3}mics se escanean siempre, aunque su casilla est\u{E9} desactivada. Se aplica al siguiente escaneo.",
         );
 
         subtitulo(ui, "Rendimiento");
@@ -1145,7 +1145,14 @@ impl eframe::App for VideoScannerApp {
             aj.objetivos = seleccionados.clone();
         }
         let n_sel = seleccionados.len();
-        let hay_tipo = self.escanear_videos || self.escanear_musica || self.escanear_documentos;
+        let hay_tipo = self.escanear_videos
+            || self.escanear_musica
+            || self.escanear_documentos
+            || seleccionados.iter().any(|o| {
+                o.categorias
+                    .iter()
+                    .any(|(_, c)| c == "Musica" || c == "Documentos")
+            });
 
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("Escaneador de V\u{ED}deos");

@@ -357,7 +357,7 @@ impl NodoDirectorio {
                         }
                     })
                     .response
-                    .on_hover_text("Categor\u{ED}a de esta carpeta: define c\u{F3}mo se agrupan sus v\u{ED}deos. Las subcarpetas la heredan salvo que elijas otra.");
+                    .on_hover_text("Qu\u{E9} guarda esta carpeta: v\u{ED}deos (series, pel\u{ED}culas...), m\u{FA}sica o documentos. Define qu\u{E9} se cataloga y c\u{F3}mo se agrupa. Las subcarpetas la heredan salvo que elijas otra.");
                 if let Some(nueva) = elegida {
                     self.establecer_categoria(nueva, &heredada);
                 }

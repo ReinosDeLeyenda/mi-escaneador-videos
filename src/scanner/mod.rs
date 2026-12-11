@@ -80,6 +80,21 @@ pub fn es_documento(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Decide si un archivo se cataloga segun la categoria de su carpeta:
+/// Musica y Documentos solo catalogan su tipo (aunque la casilla global este desactivada);
+/// las categorias de video siguen las casillas globales.
+fn debe_catalogar_en(path: &Path, categorias: &[(PathBuf, String)]) -> bool {
+    if !(es_video_valido(path) || es_musica(path) || es_documento(path)) {
+        return false;
+    }
+    let (categoria, _) = categoria_de_ruta(&path.to_string_lossy(), categorias);
+    match categoria.as_str() {
+        "Musica" => es_musica(path),
+        "Documentos" => es_documento(path),
+        _ => es_archivo_a_catalogar(path),
+    }
+}
+
 fn es_archivo_a_catalogar(path: &Path) -> bool {
     let tipos = TIPOS_ESCANEO.load(Ordering::Relaxed);
     (tipos & 1 != 0 && es_video_valido(path))
@@ -206,7 +221,7 @@ fn ejecutar_escaneo_interno(
                 extras::registrar_subtitulo(&mut subs_por_dir, path);
                 continue;
             }
-            if path.is_file() && es_archivo_a_catalogar(path) {
+            if path.is_file() && debe_catalogar_en(path, &obj.categorias) {
                 rutas_videos.push(path.to_path_buf());
                 if rutas_videos.len() % 50 == 0 {
                     let mut st = estado.lock().unwrap();

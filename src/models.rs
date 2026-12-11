@@ -185,6 +185,8 @@ pub const CATEGORIAS_VIDEO: &[(&str, &str)] = &[
     ("Peliculas", "Pel\u{ED}culas"),
     ("Multilogias", "Multilog\u{ED}as de pel\u{ED}culas"),
     ("Documentales", "Documentales"),
+    ("Musica", "M\u{FA}sica"),
+    ("Documentos", "Documentos / c\u{F3}mics"),
 ];
 
 pub fn etiqueta_categoria(clave: &str) -> &'static str {
@@ -193,7 +195,7 @@ pub fn etiqueta_categoria(clave: &str) -> &'static str {
         "Multilogias" => "Multilog\u{ED}as",
         "Documentales" => "Documentales",
         "Musica" => "M\u{FA}sica",
-        "Documentos" => "Documentos",
+        "Documentos" => "Documentos / c\u{F3}mics",
         _ => "Series",
     }
 }
