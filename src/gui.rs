@@ -34,6 +34,7 @@ enum Pestana {
     Discos,
     Escaneo,
     Subida,
+    Privacidad,
     Acerca,
 }
 
@@ -43,6 +44,8 @@ pub struct VideoScannerApp {
     modo_php: bool,
     mostrar_ajustes: bool,
     pestana: Pestana,
+    reglas_priv: crate::scanner::privacidad::ReglasPrivacidad,
+    nueva_palabra_priv: String,
     ftp_host: String,
     ftp_usuario: String,
     ftp_clave: String,
@@ -278,6 +281,8 @@ impl VideoScannerApp {
             modo_php,
             mostrar_ajustes: false,
             pestana: Pestana::Discos,
+            reglas_priv: crate::scanner::privacidad::cargar_reglas(),
+            nueva_palabra_priv: String::new(),
             ftp_host,
             ftp_usuario,
             ftp_clave,
@@ -775,6 +780,7 @@ impl VideoScannerApp {
                     (Pestana::Discos, "Discos y red"),
                     (Pestana::Escaneo, "Escaneo"),
                     (Pestana::Subida, "Subida"),
+                    (Pestana::Privacidad, "Privacidad"),
                     (Pestana::Acerca, "Acerca de"),
                 ] {
                     let marcada = self.pestana == pestana;
@@ -796,6 +802,7 @@ impl VideoScannerApp {
                         Pestana::Discos => self.pestana_discos(ui, ocupado),
                         Pestana::Escaneo => self.pestana_escaneo(ui),
                         Pestana::Subida => self.pestana_subida(ui),
+                        Pestana::Privacidad => self.pestana_privacidad(ui),
                         Pestana::Acerca => self.pestana_acerca(ui),
                     }
                 });
@@ -1055,6 +1062,135 @@ impl VideoScannerApp {
         if ui.button("\u{1F4BE} Guardar").clicked() {
             self.guardar_seleccion_actual();
         }
+    }
+
+    fn pestana_privacidad(&mut self, ui: &mut egui::Ui) {
+        use crate::scanner::privacidad::{
+            cargar_reglas, guardar_reglas, reglas_de_fabrica, reglas_invalidas,
+        };
+
+        titulo_pestana(ui, "Privacidad");
+        nota(
+            ui,
+            "Avisa de documentos que quiz\u{E1} no deber\u{ED}an aparecer en las p\u{E1}ginas web que subes. El aviso queda en avisos_privacidad.txt (fuera de la carpeta web) tras cada escaneo. Los cambios se guardan al momento y se aplican al siguiente escaneo.",
+        );
+
+        if reglas_invalidas() {
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(
+                    "palabras_sensibles.json no es un JSON v\u{E1}lido: se muestran las palabras de f\u{E1}brica. Al editar se sobrescribir\u{E1} el archivo.",
+                )
+                .size(12.0)
+                .color(egui::Color32::from_rgb(217, 119, 6)),
+            );
+        }
+
+        let mut guardar = false;
+
+        subtitulo(ui, "Tama\u{F1}o de PDF sospechoso");
+        ui.horizontal(|ui| {
+            ui.label("Avisar de los PDF de menos de");
+            if ui
+                .add(
+                    egui::DragValue::new(&mut self.reglas_priv.umbral_pdf_mb)
+                        .range(0.0..=500.0)
+                        .speed(0.1)
+                        .fixed_decimals(1)
+                        .suffix(" MB"),
+                )
+                .changed()
+            {
+                guardar = true;
+            }
+        });
+        nota(
+            ui,
+            "0 desactiva el aviso por tama\u{F1}o. Los PDF dentro de carpetas de c\u{F3}mics no se avisan por tama\u{F1}o.",
+        );
+
+        subtitulo(ui, "Palabras clave en el nombre del archivo");
+        nota(
+            ui,
+            "Se avisa de los PDF, DOC, DOCX, ODT y RTF cuyo nombre contenga alguna de estas palabras. Las de 4 letras o menos solo cuentan como palabra suelta.",
+        );
+        ui.add_space(4.0);
+
+        ui.horizontal(|ui| {
+            let respuesta = ui.add(
+                egui::TextEdit::singleline(&mut self.nueva_palabra_priv)
+                    .hint_text("Nueva palabra...")
+                    .desired_width(260.0),
+            );
+            let con_enter =
+                respuesta.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let con_boton = ui.button("A\u{F1}adir").clicked();
+            if con_enter || con_boton {
+                let palabra = self.nueva_palabra_priv.trim().to_lowercase();
+                if palabra.chars().count() >= 2
+                    && !self.reglas_priv.palabras_sensibles.contains(&palabra)
+                {
+                    self.reglas_priv.palabras_sensibles.push(palabra);
+                    self.reglas_priv.palabras_sensibles.sort();
+                    guardar = true;
+                }
+                self.nueva_palabra_priv.clear();
+            }
+        });
+        ui.add_space(6.0);
+
+        let mut quitar: Option<usize> = None;
+        ui.horizontal_wrapped(|ui| {
+            for (i, palabra) in self.reglas_priv.palabras_sensibles.iter().enumerate() {
+                if ui
+                    .button(format!("{} \u{D7}", palabra))
+                    .on_hover_text("Quitar esta palabra")
+                    .clicked()
+                {
+                    quitar = Some(i);
+                }
+            }
+        });
+        if let Some(i) = quitar {
+            self.reglas_priv.palabras_sensibles.remove(i);
+            guardar = true;
+        }
+
+        ui.add_space(10.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Restaurar palabras y tama\u{F1}o de f\u{E1}brica")
+                .clicked()
+            {
+                self.reglas_priv = reglas_de_fabrica();
+                guardar = true;
+            }
+            if ui
+                .button("Recargar del archivo")
+                .on_hover_text("Vuelve a leer palabras_sensibles.json, por si lo has editado a mano")
+                .clicked()
+            {
+                self.reglas_priv = cargar_reglas();
+            }
+            if ui.button("Abrir palabras_sensibles.json").clicked() {
+                let _ = std::process::Command::new("cmd")
+                    .args(["/C", "start", "", "palabras_sensibles.json"])
+                    .spawn();
+            }
+        });
+
+        if guardar {
+            let _ = guardar_reglas(&self.reglas_priv);
+        }
+
+        ui.add_space(6.0);
+        nota(
+            ui,
+            &format!(
+                "{} palabras. Archivo: palabras_sensibles.json (carpeta de la app).",
+                self.reglas_priv.palabras_sensibles.len()
+            ),
+        );
     }
 
     fn pestana_acerca(&mut self, ui: &mut egui::Ui) {

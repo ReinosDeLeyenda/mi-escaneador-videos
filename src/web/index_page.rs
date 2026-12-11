@@ -3,8 +3,7 @@ use crate::web::disco_page::{construir_opciones_idioma, formatear_tamano};
 use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
 use std::collections::BTreeSet;
-use crate::web::{ruta_web, DIR_WEB};
-use std::fs;
+use crate::web::ruta_web;
 use std::io;
 
 const CSS: &str = include_str!("styles.css");

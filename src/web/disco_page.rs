@@ -4,7 +4,6 @@ use crate::web::widgets::{bloque_novedades_html, bloque_quesitos_html};
 use html_escape::encode_text;
 use std::collections::BTreeSet;
 use crate::web::ruta_web;
-use std::fs;
 use std::io;
 
 const CSS: &str = include_str!("styles.css");
