@@ -275,7 +275,7 @@ impl NodoDirectorio {
             };
 
             if ui
-                .add(egui::Button::new(texto_flecha).frame(false))
+                .add(egui::Button::new(egui::RichText::new(texto_flecha).size(ICONO_ARBOL * 0.8)).frame(false))
                 .clicked()
             {
                 if !self.hijos_cargados {
@@ -305,17 +305,23 @@ impl NodoDirectorio {
             });
 
             let icono = if es_raiz { "💽" } else { "📁" };
-            let mut texto = egui::RichText::new(format!("{} {}", icono, self.nombre_mostrar));
+            let mut texto = egui::RichText::new(self.nombre_mostrar.clone());
             if es_raiz || self.estado != EstadoCheck::Desmarcado {
                 texto = texto.strong();
             } else {
                 texto = texto.color(egui::Color32::GRAY);
             }
 
-            if ui
+            let clic_icono = ui
+                .add(
+                    egui::Label::new(egui::RichText::new(icono).size(ICONO_ARBOL))
+                        .sense(egui::Sense::click()),
+                )
+                .clicked();
+            let clic_nombre = ui
                 .add(egui::Label::new(texto).sense(egui::Sense::click()))
-                .clicked()
-            {
+                .clicked();
+            if clic_icono || clic_nombre {
                 if !self.hijos_cargados {
                     self.cargar_hijos();
                 }
@@ -335,7 +341,7 @@ impl NodoDirectorio {
                 let mut elegida: Option<String> = None;
                 egui::ComboBox::from_id_salt(("categoria", &self.ruta))
                     .selected_text(texto_combo)
-                    .width(130.0)
+                    .width(200.0)
                     .show_ui(ui, |ui| {
                         if !es_raiz
                             && ui
@@ -368,7 +374,7 @@ impl NodoDirectorio {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.etiqueta_usuario)
                             .hint_text("🏷 Etiqueta...")
-                            .desired_width(175.0),
+                            .desired_width(200.0),
                     );
 
                     
@@ -391,4 +397,22 @@ impl NodoDirectorio {
 
         cambio
     }
+}
+
+/// Tamano de la fuente y de los iconos del arbol de unidades y carpetas
+pub const FUENTE_ARBOL: f32 = 18.0;
+pub const ICONO_ARBOL: f32 = 28.0;
+
+pub fn aplicar_estilo_arbol(ui: &mut egui::Ui) {
+    let estilo = ui.style_mut();
+    for clave in [egui::TextStyle::Body, egui::TextStyle::Button] {
+        if let Some(fuente) = estilo.text_styles.get_mut(&clave) {
+            fuente.size = FUENTE_ARBOL;
+        }
+    }
+    estilo.spacing.icon_width = ICONO_ARBOL;
+    estilo.spacing.icon_width_inner = ICONO_ARBOL * 0.57;
+    estilo.spacing.icon_spacing = 8.0;
+    estilo.spacing.interact_size.y = ICONO_ARBOL + 6.0;
+    estilo.spacing.item_spacing = egui::vec2(8.0, 6.0);
 }

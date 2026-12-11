@@ -733,7 +733,7 @@ impl VideoScannerApp {
         let id = egui::ViewportId::from_hash_of("ventana_ajustes");
         let constructor = egui::ViewportBuilder::default()
             .with_title("Ajustes")
-            .with_inner_size([880.0, 620.0])
+            .with_inner_size([1120.0, 680.0])
             .with_min_inner_size([700.0, 480.0])
             .with_icon(Arc::new(crate::icon::generar_icono_claqueta()));
 
@@ -787,7 +787,7 @@ impl VideoScannerApp {
             });
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
-            egui::ScrollArea::vertical()
+            egui::ScrollArea::both()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.add_space(8.0);
@@ -921,9 +921,12 @@ impl VideoScannerApp {
             "Despliega los discos para elegir carpetas, ponerles etiqueta o asignar su categor\u{ED}a (series, pel\u{ED}culas, multilog\u{ED}as, documentales).",
         );
         ui.add_space(4.0);
-        for nodo in &mut self.nodos_discos {
-            nodo.renderizar(ui, !ocupado, true);
-        }
+        ui.scope(|ui| {
+            crate::tree::aplicar_estilo_arbol(ui);
+            for nodo in &mut self.nodos_discos {
+                nodo.renderizar(ui, !ocupado, true);
+            }
+        });
     }
 
     fn pestana_escaneo(&mut self, ui: &mut egui::Ui) {
