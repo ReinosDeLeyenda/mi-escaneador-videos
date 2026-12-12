@@ -17,7 +17,7 @@ const NOMBRES_PREFERIDOS: [&str; 8] = [
     "cover", "folder", "front", "album", "albumart", "artwork", "portada", "thumb",
 ];
 
-fn dir_portadas() -> PathBuf {
+pub(crate) fn dir_portadas() -> PathBuf {
     crate::web::ruta_web("portadas")
 }
 

@@ -49,6 +49,21 @@ pub struct ConfiguracionApp {
     #[serde(default)]
     pub portadas_audio_web: bool,
     #[serde(default)]
+    pub meta_video: bool,
+    /// "Emby", "Jellyfin", "Plex" o "TMDB"
+    #[serde(default)]
+    pub meta_fuente: String,
+    #[serde(default)]
+    pub meta_url: String,
+    #[serde(default)]
+    pub meta_clave: String,
+    #[serde(default = "idioma_meta_defecto")]
+    pub meta_idioma: String,
+    #[serde(default)]
+    pub meta_previews: bool,
+    #[serde(default = "max_previews_defecto")]
+    pub meta_max_previews: usize,
+    #[serde(default)]
     pub carpetas_red: Vec<String>,
     #[serde(default = "hilos_defecto")]
     pub hilos: usize,
@@ -184,6 +199,14 @@ fn portadas_pdf_defecto() -> bool {
     true
 }
 
+fn idioma_meta_defecto() -> String {
+    "es-ES".to_string()
+}
+
+fn max_previews_defecto() -> usize {
+    300
+}
+
 impl ConfiguracionApp {
     pub fn cargar() -> Option<Self> {
         let contenido = fs::read_to_string(ARCHIVO_CONFIG).ok()?;
@@ -192,6 +215,9 @@ impl ConfiguracionApp {
         if cfg.ftp_clave.starts_with(PREFIJO_DPAPI) {
             cfg.ftp_clave = descifrar_dpapi(&cfg.ftp_clave).unwrap_or_default();
         }
+        if cfg.meta_clave.starts_with(PREFIJO_DPAPI) {
+            cfg.meta_clave = descifrar_dpapi(&cfg.meta_clave).unwrap_or_default();
+        }
         Some(cfg)
     }
 
@@ -199,6 +225,7 @@ impl ConfiguracionApp {
         let mut copia = self.clone();
         // Nunca se escribe la clave en claro: si el cifrado falla, se guarda vacia
         copia.ftp_clave = cifrar_dpapi(&self.ftp_clave).unwrap_or_default();
+        copia.meta_clave = cifrar_dpapi(&self.meta_clave).unwrap_or_default();
         if let Ok(json) = serde_json::to_string_pretty(&copia) {
             let _ = fs::write(ARCHIVO_CONFIG, json);
         }

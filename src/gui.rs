@@ -47,6 +47,13 @@ pub struct VideoScannerApp {
     pestana: Pestana,
     portadas_pdf: bool,
     portadas_audio_web: bool,
+    meta_video: bool,
+    meta_fuente: String,
+    meta_url: String,
+    meta_clave: String,
+    meta_idioma: String,
+    meta_previews: bool,
+    meta_max_previews: usize,
     reglas_priv: crate::scanner::privacidad::ReglasPrivacidad,
     nueva_palabra_priv: String,
     ftp_host: String,
@@ -286,6 +293,34 @@ impl VideoScannerApp {
             pestana: Pestana::Discos,
             portadas_pdf: config_guardada.as_ref().map(|c| c.portadas_pdf).unwrap_or(true),
             portadas_audio_web: config_guardada.as_ref().map(|c| c.portadas_audio_web).unwrap_or(false),
+            meta_video: config_guardada.as_ref().map(|c| c.meta_video).unwrap_or(false),
+            meta_fuente: config_guardada
+                .as_ref()
+                .map(|c| c.meta_fuente.clone())
+                .filter(|f| !f.is_empty())
+                .unwrap_or_else(|| "Emby".to_string()),
+            meta_url: config_guardada
+                .as_ref()
+                .map(|c| c.meta_url.clone())
+                .unwrap_or_default(),
+            meta_clave: config_guardada
+                .as_ref()
+                .map(|c| c.meta_clave.clone())
+                .unwrap_or_default(),
+            meta_idioma: config_guardada
+                .as_ref()
+                .map(|c| c.meta_idioma.clone())
+                .filter(|f| !f.is_empty())
+                .unwrap_or_else(|| "es-ES".to_string()),
+            meta_previews: config_guardada
+                .as_ref()
+                .map(|c| c.meta_previews)
+                .unwrap_or(false),
+            meta_max_previews: config_guardada
+                .as_ref()
+                .map(|c| c.meta_max_previews)
+                .filter(|m| *m > 0)
+                .unwrap_or(300),
             reglas_priv: crate::scanner::privacidad::cargar_reglas(),
             nueva_palabra_priv: String::new(),
             ftp_host,
@@ -690,6 +725,13 @@ impl VideoScannerApp {
             escanear_documentos: self.escanear_documentos,
             portadas_pdf: self.portadas_pdf,
             portadas_audio_web: self.portadas_audio_web,
+            meta_video: self.meta_video,
+            meta_fuente: self.meta_fuente.clone(),
+            meta_url: self.meta_url.clone(),
+            meta_clave: self.meta_clave.clone(),
+            meta_idioma: self.meta_idioma.clone(),
+            meta_previews: self.meta_previews,
+            meta_max_previews: self.meta_max_previews,
             ftp_host: self.ftp_host.clone(),
             ftp_usuario: self.ftp_usuario.clone(),
             ftp_clave: self.ftp_clave.clone(),
@@ -1053,6 +1095,113 @@ impl VideoScannerApp {
             ui,
             "Activado por defecto. Necesita pdfium.dll junto al .exe. Los PDF fuera de carpetas de c\u{F3}mics nunca reciben portada.",
         );
+        self.seccion_meta_video(ui);
+    }
+
+    fn seccion_meta_video(&mut self, ui: &mut egui::Ui) {
+        subtitulo(ui, "V\u{ED}deos: portada y sinopsis");
+        ui.checkbox(
+            &mut self.meta_video,
+            "Buscar la portada y la sinopsis de pel\u{ED}culas y series",
+        );
+        nota(
+            ui,
+            "Desactivado por defecto. En series se usa la portada y la sinopsis de la serie; en pel\u{ED}culas, las de cada una. Se importan de tu servidor (Emby, Jellyfin o Plex) o se buscan en TMDB.",
+        );
+        if !self.meta_video {
+            return;
+        }
+
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("Fuente:");
+            egui::ComboBox::from_id_salt("combo_fuente_meta")
+                .selected_text(self.meta_fuente.clone())
+                .show_ui(ui, |ui| {
+                    for f in ["Emby", "Jellyfin", "Plex", "TMDB"] {
+                        ui.selectable_value(&mut self.meta_fuente, f.to_string(), f);
+                    }
+                });
+        });
+
+        let fuente = self.meta_fuente.clone();
+        let es_tmdb = fuente == "TMDB";
+        egui::Grid::new("rejilla_meta_video")
+            .num_columns(2)
+            .spacing([10.0, 8.0])
+            .show(ui, |ui| {
+                if !es_tmdb {
+                    ui.label("URL del servidor:");
+                    let ejemplo = if fuente == "Plex" {
+                        "http://192.168.1.10:32400"
+                    } else {
+                        "http://192.168.1.10:8096"
+                    };
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.meta_url)
+                            .hint_text(ejemplo)
+                            .desired_width(320.0),
+                    );
+                    ui.end_row();
+                }
+                ui.label(match fuente.as_str() {
+                    "Plex" => "Token de Plex:",
+                    "TMDB" => "Clave de API (v3 o token):",
+                    _ => "Clave de API:",
+                });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.meta_clave)
+                        .password(true)
+                        .desired_width(320.0),
+                );
+                ui.end_row();
+                if es_tmdb {
+                    ui.label("Idioma:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.meta_idioma)
+                            .hint_text("es-ES")
+                            .desired_width(120.0),
+                    );
+                    ui.end_row();
+                }
+            });
+
+        nota(
+            ui,
+            match fuente.as_str() {
+                "Plex" => "Token: en Plex Web abre un elemento, \u{22EE} \u{25B8} Obtener informaci\u{F3}n \u{25B8} Ver XML, y copia el valor de X-Plex-Token de la URL. Solo se conecta a tu servidor.",
+                "Jellyfin" => "Clave: Panel de control \u{25B8} Avanzado \u{25B8} Claves de API. Solo se conecta a tu servidor. Los v\u{ED}deos se emparejan por carpeta y nombre de archivo.",
+                "TMDB" => "Clave gratuita en themoviedb.org (Ajustes \u{25B8} API). Env\u{ED}a a internet el t\u{ED}tulo y el a\u{F1}o de tus v\u{ED}deos.",
+                _ => "Clave: Panel de control \u{25B8} Avanzado \u{25B8} Claves de API. Solo se conecta a tu servidor. Los v\u{ED}deos se emparejan por carpeta y nombre de archivo.",
+            },
+        );
+
+        ui.add_space(8.0);
+        ui.checkbox(
+            &mut self.meta_previews,
+            "Generar una vista previa de cada cap\u{ED}tulo de las series",
+        );
+        ui.horizontal(|ui| {
+            ui.label("M\u{E1}ximo de vistas previas nuevas por escaneo:");
+            ui.add(egui::DragValue::new(&mut self.meta_max_previews).range(10..=5000));
+        });
+        nota(
+            ui,
+            "Desactivado por defecto. Usa la imagen del servidor si la tiene y, si no, extrae un fotograma con ffmpeg.exe (debe estar junto al .exe). Cada vista previa es un archivo m\u{E1}s en el hosting: con muchos cap\u{ED}tulos se completa poco a poco, escaneo a escaneo.",
+        );
+
+        let aviso = crate::scanner::metadatos_video::ULTIMO_AVISO
+            .lock()
+            .map(|a| a.clone())
+            .unwrap_or_default();
+        if !aviso.is_empty() {
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(format!("\u{26A0} {}", aviso))
+                    .size(12.0)
+                    .color(egui::Color32::from_rgb(217, 119, 6)),
+            );
+        }
     }
 
     fn pestana_subida(&mut self, ui: &mut egui::Ui) {
@@ -1267,6 +1416,15 @@ impl eframe::App for VideoScannerApp {
         crate::scanner::HILOS_ESCANEO.store(self.hilos, Ordering::Relaxed);
         crate::scanner::metadatos::PORTADAS_PDF.store(self.portadas_pdf, Ordering::Relaxed);
         crate::scanner::metadatos::PORTADAS_AUDIO_WEB.store(self.portadas_audio_web, Ordering::Relaxed);
+        if let Ok(mut a) = crate::scanner::metadatos_video::AJUSTES.lock() {
+            a.activo = self.meta_video;
+            a.fuente = self.meta_fuente.clone();
+            a.url = self.meta_url.clone();
+            a.clave = self.meta_clave.clone();
+            a.idioma = self.meta_idioma.clone();
+            a.previews = self.meta_previews;
+            a.max_previews = self.meta_max_previews;
+        }
         crate::scanner::TIPOS_ESCANEO.store(
             u8::from(self.escanear_videos)
                 | (u8::from(self.escanear_musica) << 1)

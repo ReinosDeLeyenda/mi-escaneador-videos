@@ -97,6 +97,12 @@ function limpiarFiltrosDisco() {
     filtrar();
 }
 
+function textoSinSinopsis(td) {
+    const copia = td.cloneNode(true);
+    copia.querySelectorAll(".sinopsis").forEach(function (e) { e.remove(); });
+    return copia.innerText;
+}
+
 function copiarResultadosDisco() {
     const filasPrincipales = document.querySelectorAll("#tabla > tbody > tr.fila-principal");
     const lineas = ["Serie / Título\tFormato\tCalidad / Resolución\tAudio\tTamaño\tRuta"];
@@ -105,7 +111,7 @@ function copiarResultadosDisco() {
         if (fila.style.display === "none") return;
 
         const cols = fila.children;
-        const titulo = cols[0].innerText.replace(/^[+-]\s*/, "").replace(/\s+NUEVOS?$/, "").trim();
+        const titulo = textoSinSinopsis(cols[0]).replace(/^[+-]\s*/, "").replace(/\s+NUEVOS?$/, "").trim();
         const formato = cols[1].innerText.trim();
         const calidad = cols[2].innerText.trim();
         const audio = cols[3].innerText.trim();

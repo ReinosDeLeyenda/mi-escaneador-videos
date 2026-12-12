@@ -845,3 +845,10 @@ body.dark-mode .resultados-globales tr[style*="background"]:hover { background: 
 /* portadas */
 img.portada { height: 56px; width: auto; max-width: 44px; object-fit: cover; border-radius: 3px; margin-right: 0.6rem; vertical-align: middle; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.15s; position: relative; }
 img.portada:hover { transform: scale(3); transform-origin: left center; z-index: 30; }
+
+/* sinopsis-previa */
+.sinopsis { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-weight: 400; font-size: 0.82rem; color: #64748b; margin-top: 0.25rem; max-width: 62ch; cursor: default; }
+.sinopsis:hover { -webkit-line-clamp: unset; }
+body.dark-mode .sinopsis { color: #94a3b8; }
+img.vista { height: 42px; width: auto; border-radius: 3px; margin-right: 0.6rem; vertical-align: middle; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.15s; position: relative; }
+img.vista:hover { transform: scale(4); transform-origin: left center; z-index: 30; }

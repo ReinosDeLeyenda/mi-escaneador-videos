@@ -1,5 +1,6 @@
 pub mod extras;
 pub mod metadatos;
+pub mod metadatos_video;
 pub mod portadas;
 pub mod privacidad;
 pub mod probe;
@@ -217,6 +218,8 @@ fn procesar_post(
             portadas::completar_portadas(&mut videos, estado, idx, ctx);
         });
     }
+
+    metadatos_video::completar(&mut videos, obj, idx, es_disco_mecanico(&obj.ruta), pool, estado, ctx);
 
     let total_musica = videos.iter().filter(|v| v.categoria == "Musica").count();
     let total_documentos = videos

@@ -101,6 +101,8 @@ pub struct VideoInfo {
     pub categoria: String,
     pub raiz_categoria: String,
     pub portada: String,
+    pub sinopsis: String,
+    pub vista_previa: String,
     pub codec: String,
     pub subtitulos: String,
 }

@@ -10,6 +10,29 @@ const CSS: &str = include_str!("styles.css");
 const JS: &str = include_str!("scripts.js");
 
 /// Miniatura de portada para la primera celda de una fila (vacia si no hay)
+/// Sinopsis bajo el titulo (vacia si no hay)
+pub fn sinopsis_html(texto: &str) -> String {
+    if texto.trim().is_empty() {
+        return String::new();
+    }
+    format!(
+        "<span class=\"sinopsis\" title=\"{}\">{}</span>",
+        html_escape::encode_double_quoted_attribute(texto),
+        encode_text(texto)
+    )
+}
+
+/// Vista previa de un capitulo (vacia si no hay)
+pub fn vista_previa_html(ruta: &str) -> String {
+    if ruta.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<img class=\"vista\" loading=\"lazy\" src=\"{}\" alt=\"\"> ",
+        encode_text(ruta)
+    )
+}
+
 pub fn miniatura_html(portada: &str) -> String {
     if portada.is_empty() {
         return String::new();
@@ -154,7 +177,7 @@ pub fn generar_html_disco(
                     encode_text(&v.canales),
                     encode_text(&v.codec),
                     encode_text(&v.subtitulos),
-                    format!("{}{}", miniatura_html(&v.portada), encode_text(&v.nombre)),
+                    format!("{}{}{}", miniatura_html(&v.portada), encode_text(&v.nombre), sinopsis_html(&v.sinopsis)),
                     badge_nuevo,
                     encode_text(&v.extension.to_uppercase()),
                     v.pixeles_totales,
@@ -228,6 +251,19 @@ pub fn generar_html_disco(
                     .map(|e| e.portada.as_str())
                     .find(|p| !p.is_empty())
                     .unwrap_or("");
+                let es_grupo_pelis = matches!(
+                    episodios.first().map(|e| e.categoria.as_str()).unwrap_or(""),
+                    "Peliculas" | "Multilogias"
+                );
+                let sinopsis_grupo = if es_grupo_pelis {
+                    ""
+                } else {
+                    episodios
+                        .iter()
+                        .map(|e| e.sinopsis.as_str())
+                        .find(|s| !s.is_empty())
+                        .unwrap_or("")
+                };
                 let badge_nuevo = if tiene_nuevos {
                     "<span class=\"badge-nuevo\">NUEVOS</span>"
                 } else {
@@ -253,7 +289,7 @@ pub fn generar_html_disco(
                     encode_text(&subs_texto),
                     id_det,
                     id_det,
-                    format!("{}{}", miniatura_html(portada_grupo), encode_text(nombre_serie)),
+                    format!("{}{}{}", miniatura_html(portada_grupo), encode_text(nombre_serie), sinopsis_html(sinopsis_grupo)),
                     episodios.len(),
                     unidad_item,
                     badge_nuevo,
@@ -286,7 +322,7 @@ pub fn generar_html_disco(
                         encode_text(&ep.canales),
                         encode_text(&ep.codec),
                         encode_text(&ep.subtitulos),
-                        format!("{}{}", if ep.categoria == "Documentos" { miniatura_html(&ep.portada) } else { String::new() }, encode_text(&ep.nombre)),
+                        format!("{}{}{}", if matches!(ep.categoria.as_str(), "Documentos" | "Peliculas" | "Multilogias") { miniatura_html(&ep.portada) } else { vista_previa_html(&ep.vista_previa) }, encode_text(&ep.nombre), if matches!(ep.categoria.as_str(), "Peliculas" | "Multilogias") { sinopsis_html(&ep.sinopsis) } else { String::new() }),
                         ep_nuevo,
                         encode_text(&ep.extension.to_uppercase()),
                         encode_text(&ep.resolucion),

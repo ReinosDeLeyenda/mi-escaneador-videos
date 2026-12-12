@@ -30,7 +30,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ffprobe_dist
-          key: ffprobe-windows-v1
+          key: ffprobe-windows-v2
 
       - name: Descargar ffprobe
         if: steps.cache-ffprobe.outputs.cache-hit != 'true'
@@ -46,6 +46,8 @@ jobs:
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_temp"
           $ffprobePath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
           Copy-Item $ffprobePath.FullName -Destination "ffprobe_dist\"
+          $ffmpegPath = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffmpeg.exe" -Recurse | Select-Object -First 1
+          Copy-Item $ffmpegPath.FullName -Destination "ffprobe_dist\"
 
       - name: Cachear pdfium
         id: cache-pdfium
@@ -80,4 +82,5 @@ jobs:
           files: |
             target/release/video_scanner.exe
             ffprobe_dist/ffprobe.exe
+            ffprobe_dist/ffmpeg.exe
             pdfium_dist/pdfium.dll
