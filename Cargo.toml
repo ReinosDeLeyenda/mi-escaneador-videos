@@ -4,6 +4,8 @@ version = "0.8.0"
 edition = "2021"
 
 [dependencies]
+lofty = "0.22"
+ureq = "2"
 pdfium-render = "0.8"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }

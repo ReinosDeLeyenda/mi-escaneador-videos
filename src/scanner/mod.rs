@@ -1,4 +1,5 @@
 pub mod extras;
+pub mod metadatos;
 pub mod portadas;
 pub mod privacidad;
 pub mod probe;

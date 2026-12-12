@@ -33,6 +33,7 @@ enum Pestana {
     General,
     Discos,
     Escaneo,
+    Portadas,
     Subida,
     Privacidad,
     Acerca,
@@ -44,6 +45,8 @@ pub struct VideoScannerApp {
     modo_php: bool,
     mostrar_ajustes: bool,
     pestana: Pestana,
+    portadas_pdf: bool,
+    portadas_audio_web: bool,
     reglas_priv: crate::scanner::privacidad::ReglasPrivacidad,
     nueva_palabra_priv: String,
     ftp_host: String,
@@ -281,6 +284,8 @@ impl VideoScannerApp {
             modo_php,
             mostrar_ajustes: false,
             pestana: Pestana::Discos,
+            portadas_pdf: config_guardada.as_ref().map(|c| c.portadas_pdf).unwrap_or(true),
+            portadas_audio_web: config_guardada.as_ref().map(|c| c.portadas_audio_web).unwrap_or(false),
             reglas_priv: crate::scanner::privacidad::cargar_reglas(),
             nueva_palabra_priv: String::new(),
             ftp_host,
@@ -683,6 +688,8 @@ impl VideoScannerApp {
             escanear_videos: self.escanear_videos,
             escanear_musica: self.escanear_musica,
             escanear_documentos: self.escanear_documentos,
+            portadas_pdf: self.portadas_pdf,
+            portadas_audio_web: self.portadas_audio_web,
             ftp_host: self.ftp_host.clone(),
             ftp_usuario: self.ftp_usuario.clone(),
             ftp_clave: self.ftp_clave.clone(),
@@ -779,6 +786,7 @@ impl VideoScannerApp {
                     (Pestana::General, "General"),
                     (Pestana::Discos, "Discos y red"),
                     (Pestana::Escaneo, "Escaneo"),
+                    (Pestana::Portadas, "Portadas"),
                     (Pestana::Subida, "Subida"),
                     (Pestana::Privacidad, "Privacidad"),
                     (Pestana::Acerca, "Acerca de"),
@@ -801,6 +809,7 @@ impl VideoScannerApp {
                         Pestana::General => self.pestana_general(ui),
                         Pestana::Discos => self.pestana_discos(ui, ocupado),
                         Pestana::Escaneo => self.pestana_escaneo(ui),
+                        Pestana::Portadas => self.pestana_portadas(ui),
                         Pestana::Subida => self.pestana_subida(ui),
                         Pestana::Privacidad => self.pestana_privacidad(ui),
                         Pestana::Acerca => self.pestana_acerca(ui),
@@ -1017,6 +1026,35 @@ impl VideoScannerApp {
         .on_hover_text("Tras un escaneo con cambios (autom\u{E1}tico o manual) sube solo las p\u{E1}ginas modificadas. Usa los datos de la secci\u{F3}n Subida.");
     }
 
+    fn pestana_portadas(&mut self, ui: &mut egui::Ui) {
+        titulo_pestana(ui, "Portadas");
+
+        subtitulo(ui, "Portadas de audio");
+        nota(
+            ui,
+            "Al escanear m\u{FA}sica, la portada de cada \u{E1}lbum sale de una imagen de su carpeta (cover, folder, front...) o, si no hay, de la car\u{E1}tula incrustada en las etiquetas de los archivos (MP3, FLAC, M4A, OGG...). Esto siempre est\u{E1} activo.",
+        );
+        ui.add_space(4.0);
+        ui.checkbox(
+            &mut self.portadas_audio_web,
+            "Buscar en internet las car\u{E1}tulas que falten (MusicBrainz y Cover Art Archive)",
+        );
+        nota(
+            ui,
+            "Desactivado por defecto. Env\u{ED}a a internet el artista y el \u{E1}lbum (de las etiquetas o del nombre de la carpeta). Hace una consulta por segundo, hasta 400 por escaneo; las que no se encuentran se reintentan pasados 30 d\u{ED}as. Si la red falla, se detiene sola.",
+        );
+
+        subtitulo(ui, "Portadas de PDF");
+        ui.checkbox(
+            &mut self.portadas_pdf,
+            "Generar la portada de los PDF de carpetas de c\u{F3}mics",
+        );
+        nota(
+            ui,
+            "Activado por defecto. Necesita pdfium.dll junto al .exe. Los PDF fuera de carpetas de c\u{F3}mics nunca reciben portada.",
+        );
+    }
+
     fn pestana_subida(&mut self, ui: &mut egui::Ui) {
         titulo_pestana(ui, "Subida al servidor");
 
@@ -1227,6 +1265,8 @@ impl eframe::App for VideoScannerApp {
         let subiendo_ftp = self.estado_ftp.lock().unwrap().subiendo;
         let ocupado = en_ejecucion || subiendo_ftp;
         crate::scanner::HILOS_ESCANEO.store(self.hilos, Ordering::Relaxed);
+        crate::scanner::metadatos::PORTADAS_PDF.store(self.portadas_pdf, Ordering::Relaxed);
+        crate::scanner::metadatos::PORTADAS_AUDIO_WEB.store(self.portadas_audio_web, Ordering::Relaxed);
         crate::scanner::TIPOS_ESCANEO.store(
             u8::from(self.escanear_videos)
                 | (u8::from(self.escanear_musica) << 1)

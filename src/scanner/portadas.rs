@@ -21,7 +21,7 @@ fn dir_portadas() -> PathBuf {
     crate::web::ruta_web("portadas")
 }
 
-fn hash_texto(texto: &str) -> u64 {
+pub(crate) fn hash_texto(texto: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in texto.bytes() {
         h ^= u64::from(b);
@@ -54,7 +54,7 @@ fn nombre_miniatura(origen: &Path, tamano: u64, modificado: u64) -> String {
 }
 
 /// Reduce la imagen a una miniatura JPEG y la guarda
-fn guardar_miniatura(bytes: &[u8], destino: &Path) -> bool {
+pub(crate) fn guardar_miniatura(bytes: &[u8], destino: &Path) -> bool {
     let Ok(imagen) = image::load_from_memory(bytes) else {
         return false;
     };
@@ -299,7 +299,10 @@ pub fn completar_portadas(
                 let en_comics = carpeta_de_comics(&v.ruta);
                 if matches!(ext.as_str(), "cbz" | "cbr" | "epub") {
                     tareas_zip.push(i);
-                } else if ext == "pdf" && en_comics {
+                } else if ext == "pdf"
+                    && en_comics
+                    && crate::scanner::metadatos::PORTADAS_PDF.load(Ordering::Relaxed)
+                {
                     tareas_pdf.push(i);
                 }
             }
@@ -380,16 +383,64 @@ pub fn completar_portadas(
         }
     }
 
+    let mut archivos_audio: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+    for v in vistas.iter() {
+        if v.categoria == "Musica" {
+            if let Some(dir) = Path::new(&v.ruta).parent() {
+                archivos_audio
+                    .entry(dir.to_path_buf())
+                    .or_default()
+                    .push(PathBuf::from(&v.ruta));
+            }
+        }
+    }
+
     let dirs: Vec<PathBuf> = dirs_musica.into_iter().collect();
-    let portadas_dir: HashMap<PathBuf, String> = dirs
+    let mut portadas_dir: HashMap<PathBuf, String> = dirs
         .par_iter()
         .map(|d| {
-            let p = portada_de_carpeta(d, &destino);
+            let mut p = portada_de_carpeta(d, &destino);
+            if p.is_empty() {
+                p = crate::scanner::metadatos::portada_incrustada_dir(
+                    d,
+                    archivos_audio.get(d).map(|v| v.as_slice()).unwrap_or(&[]),
+                    &destino,
+                );
+            }
             reportar(contador.fetch_add(1, Ordering::Relaxed) + 1);
             (d.clone(), p)
         })
         .collect();
 
+    if crate::scanner::metadatos::PORTADAS_AUDIO_WEB.load(Ordering::Relaxed) {
+        let pendientes: Vec<PathBuf> = dirs
+            .iter()
+            .filter(|d| portadas_dir.get(*d).map(|p| p.is_empty()).unwrap_or(true))
+            .cloned()
+            .collect();
+        if !pendientes.is_empty() {
+            let progreso = |n: usize, total_web: usize| {
+                if n % 10 == 0 || n == total_web {
+                    if let Ok(mut st) = estado.lock() {
+                        st.progresos[idx].actual = n;
+                        st.progresos[idx].total = total_web;
+                        st.progresos[idx].estado =
+                            format!("Buscando car\u{E1}tulas en internet ({}/{})...", n, total_web);
+                    }
+                    ctx.request_repaint();
+                }
+            };
+            let encontradas = crate::scanner::metadatos::completar_caratulas_web(
+                &pendientes,
+                &archivos_audio,
+                &destino,
+                &progreso,
+            );
+            for (d, p) in encontradas {
+                portadas_dir.insert(d, p);
+            }
+        }
+    }
     for (i, p) in portadas_zip.into_iter().chain(portadas_pdf) {
         videos[i].portada = p;
     }

@@ -44,6 +44,10 @@ pub struct ConfiguracionApp {
     pub escanear_musica: bool,
     #[serde(default)]
     pub escanear_documentos: bool,
+    #[serde(default = "portadas_pdf_defecto")]
+    pub portadas_pdf: bool,
+    #[serde(default)]
+    pub portadas_audio_web: bool,
     #[serde(default)]
     pub carpetas_red: Vec<String>,
     #[serde(default = "hilos_defecto")]
@@ -173,6 +177,10 @@ fn hilos_defecto() -> usize {
 }
 
 fn tipo_activo_por_defecto() -> bool {
+    true
+}
+
+fn portadas_pdf_defecto() -> bool {
     true
 }
 
