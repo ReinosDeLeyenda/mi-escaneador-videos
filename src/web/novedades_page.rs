@@ -328,3 +328,16 @@ fn generar_pagina(
     crate::web::escribir_si_cambia(ruta, &html)?;
     Ok(())
 }
+
+/// Quita del historial las novedades de un disco y regenera las paginas
+pub fn quitar_disco(titulo: &str, archivo_indice: &str) {
+    let mut historial = cargar_historial();
+    let antes = historial.len();
+    historial.retain(|n| n.disco != titulo);
+    if historial.len() != antes {
+        guardar_historial(&historial);
+    }
+    for (tipo, archivo, _) in TIPOS {
+        let _ = generar_pagina(tipo, archivo, &historial, archivo_indice);
+    }
+}

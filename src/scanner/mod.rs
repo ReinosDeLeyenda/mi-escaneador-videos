@@ -1,4 +1,5 @@
 pub mod extras;
+pub mod indexado;
 pub mod metadatos;
 pub mod metadatos_video;
 pub mod portadas;

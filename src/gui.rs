@@ -32,6 +32,7 @@ struct AjustesAuto {
 enum Pestana {
     General,
     Discos,
+    Indexado,
     Escaneo,
     Portadas,
     Subida,
@@ -45,6 +46,14 @@ pub struct VideoScannerApp {
     modo_php: bool,
     mostrar_ajustes: bool,
     pestana: Pestana,
+    indexado: Vec<crate::models::ResumenDisco>,
+    indexado_cargado: bool,
+    indexado_confirmar: Option<String>,
+    indexado_id_borrado: String,
+    indexado_olvidar_cache: bool,
+    indexado_mensaje: String,
+    indexado_borrando: bool,
+    indexado_resultado: Arc<Mutex<Option<(bool, String)>>>,
     portadas_pdf: bool,
     portadas_audio_web: bool,
     meta_video: bool,
@@ -291,6 +300,14 @@ impl VideoScannerApp {
             modo_php,
             mostrar_ajustes: false,
             pestana: Pestana::Discos,
+            indexado: Vec::new(),
+            indexado_cargado: false,
+            indexado_confirmar: None,
+            indexado_id_borrado: String::new(),
+            indexado_olvidar_cache: true,
+            indexado_mensaje: String::new(),
+            indexado_borrando: false,
+            indexado_resultado: Arc::new(Mutex::new(None)),
             portadas_pdf: config_guardada.as_ref().map(|c| c.portadas_pdf).unwrap_or(true),
             portadas_audio_web: config_guardada.as_ref().map(|c| c.portadas_audio_web).unwrap_or(false),
             meta_video: config_guardada.as_ref().map(|c| c.meta_video).unwrap_or(false),
@@ -827,6 +844,7 @@ impl VideoScannerApp {
                 for (pestana, texto) in [
                     (Pestana::General, "General"),
                     (Pestana::Discos, "Discos y red"),
+                    (Pestana::Indexado, "Indexado"),
                     (Pestana::Escaneo, "Escaneo"),
                     (Pestana::Portadas, "Portadas"),
                     (Pestana::Subida, "Subida"),
@@ -838,6 +856,7 @@ impl VideoScannerApp {
                         egui::SelectableLabel::new(marcada, egui::RichText::new(texto).size(15.0));
                     if ui.add_sized([ui.available_width(), 34.0], entrada).clicked() {
                         self.pestana = pestana;
+                        self.indexado_cargado = false;
                     }
                 }
             });
@@ -850,6 +869,7 @@ impl VideoScannerApp {
                     match self.pestana {
                         Pestana::General => self.pestana_general(ui),
                         Pestana::Discos => self.pestana_discos(ui, ocupado),
+                        Pestana::Indexado => self.pestana_indexado(ui, ocupado),
                         Pestana::Escaneo => self.pestana_escaneo(ui),
                         Pestana::Portadas => self.pestana_portadas(ui),
                         Pestana::Subida => self.pestana_subida(ui),
@@ -985,6 +1005,205 @@ impl VideoScannerApp {
                 nodo.renderizar(ui, !ocupado, true);
             }
         });
+    }
+
+    fn pestana_indexado(&mut self, ui: &mut egui::Ui, ocupado: bool) {
+        struct FilaIndexado {
+            id: String,
+            titulo: String,
+            conectado: bool,
+            videos: usize,
+            tamano: f64,
+            musica: usize,
+            documentos: usize,
+            archivo: String,
+        }
+
+        titulo_pestana(ui, "Indexado");
+        nota(
+            ui,
+            "Discos, unidades de red y carpetas que figuran ahora en el \u{ED}ndice web. Si escaneaste alguno por error, b\u{F3}rralo aqu\u{ED}: desaparece del \u{ED}ndice y se eliminan sus p\u{E1}ginas. Sus archivos originales no se tocan.",
+        );
+
+        // Resultado de un borrado hecho en segundo plano
+        let terminado = self
+            .indexado_resultado
+            .lock()
+            .ok()
+            .and_then(|mut r| r.take());
+        if let Some((correcto, texto)) = terminado {
+            self.indexado_borrando = false;
+            self.indexado_mensaje = texto;
+            let id_borrado = std::mem::take(&mut self.indexado_id_borrado);
+            if correcto && !id_borrado.is_empty() {
+                let mut desmarcado = false;
+                for nodo in &mut self.nodos_discos {
+                    let sufijo = sanitizar_id(&nodo.etiqueta_efectiva());
+                    let id_nodo = if sufijo.is_empty() {
+                        nodo.id_disco.clone()
+                    } else {
+                        format!("{}_{}", nodo.id_disco, sufijo)
+                    };
+                    if id_nodo == id_borrado && nodo.estado != EstadoCheck::Desmarcado {
+                        nodo.establecer_estado_recursivo(EstadoCheck::Desmarcado);
+                        desmarcado = true;
+                    }
+                }
+                if desmarcado {
+                    self.guardar_seleccion_actual();
+                    self.indexado_mensaje.push_str(
+                        " Se ha desmarcado en Discos y red para que no vuelva a indexarse.",
+                    );
+                }
+            }
+            self.indexado_cargado = false;
+        }
+
+        if !self.indexado_cargado {
+            let mut lista: Vec<crate::models::ResumenDisco> =
+                crate::config::cargar_historial_discos()
+                    .into_values()
+                    .collect();
+            lista.sort_by(|a, b| {
+                b.conectado.cmp(&a.conectado).then_with(|| {
+                    a.letra_limpia
+                        .to_lowercase()
+                        .cmp(&b.letra_limpia.to_lowercase())
+                })
+            });
+            self.indexado = lista;
+            self.indexado_cargado = true;
+        }
+
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Actualizar lista").clicked() {
+                self.indexado_cargado = false;
+            }
+            ui.checkbox(
+                &mut self.indexado_olvidar_cache,
+                "Olvidar tambi\u{E9}n su cach\u{E9} de an\u{E1}lisis (si lo vuelves a escanear, tardar\u{E1} de nuevo)",
+            );
+        });
+
+        if self.indexado_borrando {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Borrando...");
+            });
+        } else if !self.indexado_mensaje.is_empty() {
+            ui.add_space(4.0);
+            nota(ui, &self.indexado_mensaje);
+        }
+        ui.add_space(8.0);
+
+        if self.indexado.is_empty() {
+            ui.label("El indexado est\u{E1} vac\u{ED}o.");
+            return;
+        }
+
+        let puede = !ocupado && !self.indexado_borrando;
+        let confirmando = self.indexado_confirmar.clone();
+        let filas: Vec<FilaIndexado> = self
+            .indexado
+            .iter()
+            .map(|r| FilaIndexado {
+                id: r.id_disco.clone(),
+                titulo: r.letra_limpia.clone(),
+                conectado: r.conectado,
+                videos: r.total_videos,
+                tamano: r.tamano_total_mb,
+                musica: r.total_musica,
+                documentos: r.total_documentos,
+                archivo: r.archivo_html.clone(),
+            })
+            .collect();
+
+        let mut pedir: Option<Option<String>> = None;
+        let mut iniciar: Option<String> = None;
+
+        for f in &filas {
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new(&f.titulo).strong().size(16.0));
+                        let mut detalle = format!(
+                            "{} v\u{ED}deos \u{B7} {}",
+                            f.videos,
+                            crate::web::disco_page::formatear_tamano(f.tamano)
+                        );
+                        if f.musica > 0 {
+                            detalle.push_str(&format!(" \u{B7} {} audios", f.musica));
+                        }
+                        if f.documentos > 0 {
+                            detalle.push_str(&format!(" \u{B7} {} documentos", f.documentos));
+                        }
+                        let estado = if f.conectado {
+                            "Conectado en el \u{FA}ltimo escaneo"
+                        } else {
+                            "Desconectado (no estaba en el \u{FA}ltimo escaneo)"
+                        };
+                        ui.label(
+                            egui::RichText::new(format!("{} \u{B7} {}", detalle, estado))
+                                .size(12.0)
+                                .color(egui::Color32::GRAY),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("P\u{E1}gina: {}", f.archivo))
+                                .size(12.0)
+                                .color(egui::Color32::GRAY),
+                        );
+                    });
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if confirmando.as_deref() == Some(f.id.as_str()) {
+                            if ui
+                                .add_enabled(puede, egui::Button::new("S\u{ED}, borrar"))
+                                .clicked()
+                            {
+                                iniciar = Some(f.id.clone());
+                            }
+                            if ui.button("Cancelar").clicked() {
+                                pedir = Some(None);
+                            }
+                            ui.label("\u{BF}Seguro?");
+                        } else if ui
+                            .add_enabled(puede, egui::Button::new("Borrar"))
+                            .on_hover_text("Borra este contenido del indexado")
+                            .on_disabled_hover_text("Espera a que termine el escaneo o la subida")
+                            .clicked()
+                        {
+                            pedir = Some(Some(f.id.clone()));
+                        }
+                    });
+                });
+            });
+            ui.add_space(4.0);
+        }
+
+        if let Some(nuevo) = pedir {
+            self.indexado_confirmar = nuevo;
+        }
+        if let Some(id) = iniciar {
+            self.indexado_borrando = true;
+            self.indexado_confirmar = None;
+            self.indexado_id_borrado = id.clone();
+            self.indexado_mensaje = "Borrando...".to_string();
+            let resultado = Arc::clone(&self.indexado_resultado);
+            let ctx_hilo = ui.ctx().clone();
+            let php = self.modo_php;
+            let olvidar = self.indexado_olvidar_cache;
+            thread::spawn(move || {
+                let texto = match crate::scanner::indexado::borrar(&id, php, olvidar) {
+                    Ok(t) => (true, t),
+                    Err(e) => (false, format!("Error: {}", e)),
+                };
+                if let Ok(mut r) = resultado.lock() {
+                    *r = Some(texto);
+                }
+                ctx_hilo.request_repaint();
+            });
+        }
     }
 
     fn pestana_escaneo(&mut self, ui: &mut egui::Ui) {
